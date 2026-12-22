@@ -432,6 +432,27 @@
   animation: aparecer 0.25s ease;
 }
 
+/* solo se desliza el centro: el titulo y "Guardar" siempre quedan a la vista */
+.modal:has(> .modal-cuerpo):is(:has(> .modal-footer), .modal-fijo) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modal:is(:has(> .modal-footer), .modal-fijo) > * { flex-shrink: 0; }
+.modal:is(:has(> .modal-footer), .modal-fijo) > .modal-cuerpo {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.modal:is(:has(> .modal-footer), .modal-fijo) > .modal-cuerpo > * { flex-shrink: 0; }
+.modal > .modal-cuerpo ~ .modal-footer { padding-top: 14px; border-top: 1px solid #eef2f1; }
+
+/* con una ventana abierta la pagina de atras no se mueve */
+html { scrollbar-gutter: stable; }
+html:has(.fondo-modal) { overflow: hidden; background: #aaafae; }
+html:has(.fondo-modal) body { min-height: 100vh; }
+
 .modal-header {
   display: flex;
   align-items: center;
@@ -516,8 +537,11 @@
 }
 
 .campo textarea {
-  resize: vertical;
+  /* crece con lo que se escribe; despues se baja con la barra */
+  field-sizing: content;
+  resize: none;
   min-height: 64px;
+  max-height: 220px;
   font-weight: 500;
   line-height: 1.45;
 }
@@ -2072,7 +2096,8 @@ button.uf-usuario:hover b {
   min-width: 0;
 }
 
-.campo-filtro > span {
+.campo-filtro > span,
+.campo-filtro > label {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   font-size: 11px;

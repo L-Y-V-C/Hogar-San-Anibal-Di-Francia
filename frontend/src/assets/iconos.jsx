@@ -36,6 +36,29 @@ export const IconoSalud = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="2.6" y="8.2" width="18.8" height="7.6" rx="3.8" transform="rotate(-45 12 12)" stroke="currentColor" strokeWidth="1.6"/><path d="m9.3 9.3 5.4 5.4" stroke="currentColor" strokeWidth="1.6"/></svg>
 );
 
+export const IconoClinica = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="5" y="4.8" width="14" height="16" rx="2.5" stroke="currentColor" strokeWidth="1.6"/><path d="M9 4.8V3.5h6v1.3M12 10v6M9 13h6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
+);
+
+export const IconoAgenda = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="4" y="5.5" width="16" height="15" rx="2.5" stroke="currentColor" strokeWidth="1.6"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M8.5 14h2M13.5 14h2M8.5 17h2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
+);
+
+// un dibujo por signo vital
+const trazosSigno = {
+  talla: 'M9 3h6v18H9zM9 7h3M9 11h3M9 15h3',
+  peso: 'M5 5h14l1.5 15h-17zM8.5 9.5a5 5 0 0 1 7 0M12 9l1.5-2',
+  imc: 'M12 6.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 21v-6l-2-5c3-1.500 9-1.500 12 0l-2 5v6',
+  temperatura: 'M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0zM12 9v8',
+  respiratoria: 'M12 4v8M12 12c-1 0-2 1-2 3v3c0 2-6 2-6-1 0-4 2-9 4-9M12 12c1 0 2 1 2 3v3c0 2 6 2 6-1 0-4-2-9-4-9',
+  presion: 'M3 12h4l2-6 4 12 2.500-6H21',
+  cardiaca: 'M12 20S4 15 4 9.500A4 4 0 0 1 12 8a4 4 0 0 1 8 1.500C20 15 12 20 12 20z',
+  saturacion: 'M12 3.500s6 6.500 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11zM9.500 15a2.500 2.500 0 0 0 2.500 2.500',
+};
+export const IconoSigno = ({ signo }) => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d={trazosSigno[signo]} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg>
+);
+
 export const IconoReloj = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="1.6"/><path d="M12 8v4l2.8 2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
 );

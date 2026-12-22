@@ -79,7 +79,7 @@ Su área queda como *Dirección*; para otra: `python manage.py crear_usuario --a
 
 > **Datos de prueba (opcional):** si tu base no tiene productos y quieres probar con algo realista, ejecuta `python manage.py datos_prueba --clave <contraseña>`. Crea productos, donadores, proveedores, compradores, un equipo de usuarios de prueba (todos con esa contraseña) y movimientos de las últimas 8 semanas.
 
-> **Misma base para todo el equipo (manual, fotos, pruebas):** `python manage.py datos_prueba --reiniciar` **borra los datos de tu base local** y la deja igual que la de los demás: los datos de prueba y las cuentas del equipo (`neymi`, `luigi`, `alan`, `pochano`), con los movimientos registrados a nombre de ellos. Las contraseñas **no están en el repositorio**: pídelas al equipo y agrégalas a tu `backend/.env` en una línea `CLAVES_EQUIPO=neymi:<clave>,luigi:<clave>,alan:<clave>,pochano:<clave>`. Solo funciona con `DEBUG=True` en tu `backend/.env`: en Railway se niega y no borra nada.
+> **Misma base para todo el equipo (manual, fotos, pruebas):** `python manage.py datos_prueba --reiniciar` **borra los datos de tu base local** y la deja igual que la de los demás: los datos de prueba y las cuentas del equipo (`neymi` y `luigi`), con los movimientos registrados a nombre de ellos. Las contraseñas **no están en el repositorio**: pídelas al equipo y agrégalas a tu `backend/.env` en una línea `CLAVES_EQUIPO=neymi:<clave>,luigi:<clave>`. Solo funciona con `DEBUG=True` en tu `backend/.env`: en Railway se niega y no borra nada.
 
 Para inicializar el servicio Django ejecutar (**1ra terminal**):
 
@@ -162,7 +162,7 @@ npm install
 
 Revisa también si `backend/.env.example` o `frontend/.env.example` tienen variables nuevas y agrégalas a tu `.env` (así apareció `SECRET_KEY`).
 
-Si el cambio agregó bases nuevas en CouchDB (así llegaron `casa_proveedores` y `casa_compradores` con Merchandising, y `casa_residentes` con las tallas de Ropería), prepáralas una vez. En **backend**, con `COUCHDB_ADMIN_USER` y `COUCHDB_ADMIN_PASSWORD` en tu `.env`:
+Si el cambio agregó bases nuevas en CouchDB (así llegaron `casa_proveedores` y `casa_compradores` con Merchandising, `casa_residentes` con las tallas de Ropería y `casa_clinica` con el historial clínico), prepáralas una vez. En **backend**, con `COUCHDB_ADMIN_USER` y `COUCHDB_ADMIN_PASSWORD` en tu `.env`:
 
 ```powershell
 python manage.py setup_couch

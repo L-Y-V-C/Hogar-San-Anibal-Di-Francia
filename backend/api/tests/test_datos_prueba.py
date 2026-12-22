@@ -42,6 +42,8 @@ class DatosPruebaTests(PruebaAPI):
         self.assertEqual(len(self.couch.todos('proveedor')), len(dp.PROVEEDORES))
         self.assertEqual(len(self.couch.todos('comprador')), len(dp.COMPRADORES))
         self.assertEqual(len(self.couch.todos('residente')), len(dp.RESIDENTES))
+        self.assertEqual(len(self.couch.todos('ficha')), len(dp.FICHAS))
+        self.assertEqual(len(self.couch.todos('visita')), sum(t == 'visita' for _, t, _ in dp.REGISTROS))
         # los niños con sus apellidos; las salidas de Salud son para ellos, con su nombre corto (como en la app)
         residentes = self.couch.todos('residente')
         self.assertTrue(all(r.get('apellidos') for r in residentes))
@@ -162,7 +164,7 @@ class DatosPruebaTests(PruebaAPI):
 
     # ---------- --reiniciar: para que todo el equipo tenga la misma base en su PC ----------
     # contraseñas inventadas para la prueba (las de verdad van en el backend/.env de cada uno, no en git)
-    CLAVES = {'CLAVES_EQUIPO': 'neymi:prueba0001,luigi:prueba0002,alan:prueba0003,pochano:prueba0004'}
+    CLAVES = {'CLAVES_EQUIPO': 'neymi:prueba0001,luigi:prueba0002'}
 
     def test_reiniciar_no_funciona_fuera_de_la_pc(self):
         # en Railway DEBUG es False: no se borra nada
@@ -209,5 +211,5 @@ class DatosPruebaTests(PruebaAPI):
             self.assertEqual(r.status_code, 200, usuario)
         # los movimientos los registra el equipo, cada uno con su cuenta
         movs = self.couch.todos('movimiento')
-        self.assertEqual({m['responsable'] for m in movs}, {'Neymi', 'Luigi', 'Alan', 'Pochano'})
+        self.assertEqual({m['responsable'] for m in movs}, {'Neymi', 'Luigi'})
         self.assertTrue(all(m['usuario_id'] in {u['_id'] for u in usuarios.values()} for m in movs))

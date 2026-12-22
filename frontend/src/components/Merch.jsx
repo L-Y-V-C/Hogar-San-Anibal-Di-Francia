@@ -11,6 +11,8 @@ import { personas } from '../logica/personas.js';
 import { formatoNombre } from '../logica/comunes.js';
 import { useFormulario, CampoNumero, Fondo, Cabecera, Botones, MensajeError } from './Formulario.jsx';
 import { Desplegable } from './Desplegable.jsx';
+import { CampoFecha } from './Fecha.jsx';
+import { limitesVencimiento } from '../validacion.js';
 
 const numeroDe = texto => {
   const n = Number(String(texto ?? '').trim().replace(',', '.'));
@@ -65,7 +67,7 @@ export function CampoVenceMerch({ item, inicial }) {
   return (
     <div className="campo">
       <label htmlFor="vencimiento">VENCE (OPCIONAL)</label>
-      <input id="vencimiento" name="vencimiento" type="date" defaultValue={inicial || ''} />
+      <CampoFecha id="vencimiento" inicial={inicial} {...limitesVencimiento()} />
     </div>
   );
 }

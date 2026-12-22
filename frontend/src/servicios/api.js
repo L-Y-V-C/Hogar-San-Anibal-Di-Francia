@@ -232,6 +232,45 @@ export const guardarMinimosRoperiaAPI = async (minimos) => {
   return response.data;
 };
 
+// --- HISTORIAL CLÍNICO ---
+export const getFichasAPI = async () => {
+  const response = await api.get('clinica/fichas/');
+  return response.data;
+};
+
+export const guardarFichaAPI = async (residenteId, ficha) => {
+  const response = await api.put(`clinica/fichas/${encodeURIComponent(residenteId)}/`, ficha);
+  return response.data;
+};
+
+export const getCitasAPI = async () => {
+  const response = await api.get('clinica/citas/');
+  return response.data;
+};
+
+// consultas, signos, medicamentos y episodios de un niño
+export const getNinoClinicoAPI = async (residenteId) => {
+  const response = await api.get(`clinica/ninos/${encodeURIComponent(residenteId)}/`);
+  return response.data;
+};
+
+// quién agregó, cambió o borró algo
+export const getCambiosClinicosAPI = async () => {
+  const response = await api.get('clinica/cambios/');
+  return response.data;
+};
+
+// tipo: visita, signos, medicamento, episodio o cita; con id cambia el que ya existe
+export const guardarRegistroAPI = async (tipo, datos, id = null) => {
+  const response = id ? await api.put(`clinica/registros/${tipo}/${id}/`, datos) : await api.post(`clinica/registros/${tipo}/`, datos);
+  return response.data;
+};
+
+export const borrarRegistroAPI = async (tipo, id, rev) => {
+  const response = await api.delete(`clinica/registros/${tipo}/${id}/`, { params: { _rev: rev } });
+  return response.data;
+};
+
 // --- USUARIOS ---
 export const getUsuariosAPI = async () => {
   const response = await api.get('usuarios/');

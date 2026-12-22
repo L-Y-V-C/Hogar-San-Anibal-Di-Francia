@@ -55,13 +55,6 @@ textarea::placeholder {
   opacity: 1;
 }
 
-/* fecha vacia (data-vacia lo pone main.jsx): "dd/mm/aaaa" como ejemplo, no como dato.
-   Al escribirla vuelve al color normal, aunque todavia este a medias */
-input[type="date"][data-vacia]:not(:focus) {
-  color: #a3b0ab;
-  font-weight: 400;
-}
-
 .mono {
   font-variant-numeric: tabular-nums;
 }
@@ -452,6 +445,7 @@ input[type="date"][data-vacia]:not(:focus) {
 }
 
 .avatar {
+  flex: none;
   width: 30px;
   height: 30px;
   border-radius: 50%;

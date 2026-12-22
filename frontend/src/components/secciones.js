@@ -2,7 +2,7 @@
 import { usuario } from '../data/datos.js';
 import {
   IconoInicio, IconoAlimentos, IconoSalud, IconoHigiene, IconoLimpieza, IconoRoperia, IconoMerch,
-  IconoHistorial, IconoDonadores, IconoProveedores, IconoCompradores, IconoUsuarios, IconoCampana, IconoPerfil,
+  IconoHistorial, IconoDonadores, IconoProveedores, IconoCompradores, IconoUsuarios, IconoCampana, IconoPerfil, IconoClinica, IconoAgenda,
 } from '../assets/iconos.jsx';
 
 // grupo: titulo que se muestra encima
@@ -16,6 +16,9 @@ const secciones = [
   { nombre: 'Limpieza', Icono: IconoLimpieza, grupo: 'INVENTARIO' },
   { nombre: 'Ropería', Icono: IconoRoperia, grupo: 'INVENTARIO' },
   { nombre: 'Merchandising', Icono: IconoMerch, grupo: 'INVENTARIO' },
+  { nombre: 'Historial clínico', Icono: IconoClinica, grupo: 'CLÍNICO', soloAdmin: true },
+  { nombre: 'Agenda médica', Icono: IconoAgenda, grupo: 'CLÍNICO', soloAdmin: true },
+  { nombre: 'Cambios clínicos', Icono: IconoHistorial, grupo: 'CLÍNICO', soloAdmin: true },
   { nombre: 'Historial', Icono: IconoHistorial, grupo: 'REGISTROS' },
   { nombre: 'Donadores', Icono: IconoDonadores, grupo: 'REGISTROS' },
   { nombre: 'Proveedores', Icono: IconoProveedores, grupo: 'REGISTROS' },

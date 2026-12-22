@@ -1,7 +1,8 @@
 // desplegable propio: la lista del <select> del navegador no se puede pintar como el resto de la pagina
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { IconoBuscar } from '../assets/iconos.jsx';
+import { useLugar } from './lugarLista.js';
 
 // opciones: [[valor, texto]]; [null, 'Titulo'] es un titulo de grupo
 // valor/onChange: lo maneja el padre; si no, usa valorInicial
@@ -16,9 +17,9 @@ export function Desplegable({ id, name, opciones, valor, valorInicial, onChange,
 
   const [abierto, setAbierto] = useState(false);
   const [activo, setActivo] = useState(-1);
-  const [lugar, setLugar] = useState(null);
   const boton = useRef(null);
   const lista = useRef(null);
+  const lugar = useLugar(abierto, boton, lista);
   const busqueda = useRef({ texto: '', hora: 0 });
   const caja = useRef(null);
   const [filtro, setFiltro] = useState('');
@@ -139,39 +140,6 @@ export function Desplegable({ id, name, opciones, valor, valorInicial, onChange,
     if (!abierto) return setFiltro('');
     if (buscar && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) caja.current?.focus();
   }, [abierto, buscar]);
-
-
-  // la lista va pegada al boton, hacia abajo o hacia arriba segun el espacio
-  useLayoutEffect(() => {
-    if (!abierto) return;
-    function ubicar() {
-      const r = boton.current.getBoundingClientRect();
-      const abajo = window.innerHeight - r.bottom - 12;
-      const arriba = r.top - 12;
-      const haciaArriba = abajo < 220 && arriba > abajo;
-      // en la mitad derecha crece hacia la izquierda: pegada al borde no tendria espacio y cortaria las palabras
-      const desdeDerecha = r.left > window.innerWidth / 2;
-      setLugar({
-        ...(desdeDerecha ? { right: window.innerWidth - r.right } : { left: r.left }),
-        minWidth: r.width,
-        maxWidth: Math.max(r.width, desdeDerecha ? r.right - 12 : window.innerWidth - r.left - 12),
-        maxHeight: Math.min(300, haciaArriba ? arriba : abajo),
-        ...(haciaArriba ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }),
-      });
-    }
-    // el scroll de la propia lista no la mueve: si se reubicara, volveria a la opcion activa y no se podria bajar
-    const alDesplazar = e => {
-      if (!lista.current?.contains(e.target)) ubicar();
-    };
-    ubicar();
-    window.addEventListener('resize', ubicar);
-    window.addEventListener('scroll', alDesplazar, true);
-    return () => {
-      window.removeEventListener('resize', ubicar);
-      window.removeEventListener('scroll', alDesplazar, true);
-      setLugar(null);
-    };
-  }, [abierto]);
 
   // un clic afuera la cierra
   useEffect(() => {

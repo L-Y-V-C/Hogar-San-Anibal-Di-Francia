@@ -16,8 +16,16 @@ $DbPorTipo = @{
     residente  = "casa_residentes"
     # cuantas prendas debe tener cada nino (Roperia): un solo documento, en la base de residentes
     minimos    = "casa_residentes"
+    # historial clinico: la ficha medica de cada nino
+    ficha       = "casa_clinica"
+    visita      = "casa_clinica"
+    signos      = "casa_clinica"
+    medicamento = "casa_clinica"
+    episodio    = "casa_clinica"
+    cita        = "casa_clinica"
+    cambio_clinico = "casa_clinica"
 }
-$Bases = @("casa_usuarios", "casa_inventario", "casa_donadores", "casa_movimientos", "casa_proveedores", "casa_compradores", "casa_residentes")
+$Bases = @("casa_usuarios", "casa_inventario", "casa_donadores", "casa_movimientos", "casa_proveedores", "casa_compradores", "casa_residentes", "casa_clinica")
 
 Write-Host ""
 Write-Host "===================================="

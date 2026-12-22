@@ -64,7 +64,8 @@ class CouchFalsa:
         return deepcopy(doc) if doc else None
 
     def todos(self, tipo):
-        return [deepcopy(d) for d in self.base(tipo).values()]
+        # varios tipos pueden vivir en la misma base
+        return [deepcopy(d) for d in self.base(tipo).values() if d.get('tipo') == tipo]
 
     def request(self, method, url, timeout=None, json=None, params=None):
         self.llamadas.append((method, url))

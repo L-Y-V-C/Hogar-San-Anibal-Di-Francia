@@ -23,7 +23,7 @@ from .couchdb_service import (
     slug,
 )
 from .authentication import IsAdminRole
-from . import categorias, merch
+from . import categorias, clinica, merch
 
 # Hash de relleno: se usa cuando el usuario no existe para que la respuesta
 # tarde lo mismo y no se pueda averiguar qué usuarios existen por el tiempo.
@@ -877,6 +877,12 @@ class ResidenteDetailView(APIView):
         rev = request.query_params.get('_rev') or request.data.get('_rev')
         if not rev:
             return Response({'error': "Se requiere '_rev' para eliminar"}, status=400)
+        # sin el niño, su historial clinico quedaria sin dueño
+        con_historial = clinica.tiene_historial(doc_id)
+        if con_historial is None:
+            return Response({'error': 'Error al consultar la base de datos'}, status=503)
+        if con_historial:
+            return Response({'error': 'Tiene historial clínico: no se puede quitar'}, status=409)
         data, status_code = delete_document(doc_id, rev, 'residente')
         return Response(data, status=status_code)
 

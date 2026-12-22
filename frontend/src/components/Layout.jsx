@@ -19,6 +19,9 @@ import { Personas } from '../pages/Personas.jsx';
 import { Usuarios } from '../pages/Usuarios.jsx';
 import { Alertas } from '../pages/Alertas.jsx';
 import { Perfil } from '../pages/Perfil.jsx';
+import { Clinica } from '../pages/Clinica.jsx';
+import { Agenda } from '../pages/Agenda.jsx';
+import { CambiosClinicos } from '../pages/CambiosClinicos.jsx';
 
 const paginas = {
   Inicio: () => <Inicio />,
@@ -29,6 +32,9 @@ const paginas = {
   Limpieza: () => <Inventario key="Limpieza" categoria="Limpieza" />,
   'Ropería': () => <Roperia />,
   Merchandising: () => <Merchandising />,
+  'Historial clínico': () => <Clinica />,
+  'Agenda médica': () => <Agenda />,
+  'Cambios clínicos': () => <CambiosClinicos />,
   Historial: () => <Historial />,
   Donadores: () => <Donadores />,
   Proveedores: () => <Personas key="proveedor" tipo="proveedor" />,
@@ -38,19 +44,19 @@ const paginas = {
 };
 
 // en estas paginas no hay lista que buscar
-const sinBuscador = ['Inicio', 'Alertas', 'Mi perfil'];
+const sinBuscador = ['Inicio', 'Alertas', 'Mi perfil', 'Agenda médica'];
 // aqui no se registran movimientos; en Alertas y Mi perfil tampoco hay nada que agregar
-const sinVoz = ['Donadores', 'Proveedores', 'Compradores', 'Usuarios', 'Alertas', 'Mi perfil'];
-const sinAgregar = ['Alertas', 'Mi perfil'];
+const sinVoz = ['Donadores', 'Proveedores', 'Compradores', 'Usuarios', 'Alertas', 'Mi perfil', 'Historial clínico', 'Agenda médica', 'Cambios clínicos'];
+const sinAgregar = ['Alertas', 'Mi perfil', 'Historial clínico', 'Agenda médica', 'Cambios clínicos'];
 
 // texto: lo que se esta buscando (para mostrar la x)
 // el input no lo maneja React: buscar() limpia el texto y se comeria el espacio que se esta escribiendo
-function Buscador({ texto }) {
+function Buscador({ texto, ayuda }) {
   const campo = useRef(null);
   return (
     <div className="buscador">
       <IconoBuscar />
-      <input id="buscador" ref={campo} type="search" maxLength={largos.busqueda} autoComplete="off" placeholder="Buscar insumo o categoría" defaultValue={texto} onInput={e => buscar(e.target.value)} />
+      <input id="buscador" ref={campo} type="search" maxLength={largos.busqueda} autoComplete="off" placeholder={ayuda} defaultValue={texto} onInput={e => buscar(e.target.value)} />
       {texto && (
         <button
           type="button"
@@ -139,6 +145,9 @@ export function Layout() {
   const estado = useEstado();
   // si no puede ver la seccion, va a Inicio
   const seccion = seccionesVisibles().some(s => s.nombre === estado.seccion) ? estado.seccion : 'Inicio';
+  const esClinica = seccion === 'Historial clínico';
+  // con una ficha abierta no hay lista que buscar
+  const enFicha = esClinica && estado.clinica.residenteId;
   const masAbierto = estado.modal?.tipo === 'mas';
   // numero de la campanita: alertas urgentes
   const urgentes = calcularAlertas(estado).filter(a => a.prioridad === 'Alta').length;
@@ -166,7 +175,7 @@ export function Layout() {
         <header className="topbar">
           <Marca />
 
-          {!sinBuscador.includes(seccion) && <Buscador texto={estado.busqueda} />}
+          {!sinBuscador.includes(seccion) && !enFicha && <Buscador texto={estado.busqueda} ayuda={esClinica ? 'Buscar niño' : seccion === 'Cambios clínicos' ? 'Buscar niño o persona' : 'Buscar insumo o categoría'} />}
 
           <div className="topbar-derecha">
             <button className="campana" data-accion="ver-alertas" aria-label="Alertas" onClick={() => irA('Alertas')}>

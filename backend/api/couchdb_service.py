@@ -32,6 +32,10 @@ DBS = {
     'residente':  os.getenv('COUCHDB_DB_RESIDENTES', 'casa_residentes'),
     # roperia: cuantas prendas debe tener cada uno (un solo documento, en la misma base)
     'minimos':    os.getenv('COUCHDB_DB_RESIDENTES', 'casa_residentes'),
+    # historial clinico: la ficha medica de cada residente (solo administradores)
+    'ficha':      os.getenv('COUCHDB_DB_CLINICA', 'casa_clinica'),
+    # y sus registros, en la misma base
+    **dict.fromkeys(('visita', 'signos', 'medicamento', 'episodio', 'cita', 'cambio_clinico'), os.getenv('COUCHDB_DB_CLINICA', 'casa_clinica')),
 }
 TIPOS_VALIDOS = set(DBS)
 # cada base una vez (dos tipos pueden vivir en la misma)

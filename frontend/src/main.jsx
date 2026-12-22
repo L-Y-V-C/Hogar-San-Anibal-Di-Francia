@@ -1,6 +1,7 @@
 import './styles/global.css';
 import './styles/componentes.css';
 import './styles/responsive.css';
+import './styles/clinica.css';
 import './styles/login.css';
 
 import { StrictMode } from 'react';
@@ -28,16 +29,6 @@ document.addEventListener('keydown', e => {
   else if (estado.modal) cerrarModal();
   if (estado.filtrosAbiertos) cerrarFiltros();
 });
-
-// fecha vacia: el "dd/mm/aaaa" lo dibuja el navegador como si ya estuviera escrito.
-// data-vacia lo pinta gris como los demas ejemplos (global.css). Se revisa al aparecer
-// un campo nuevo y al escribir o marcar algo ("No tiene fecha" la borra sin evento propio)
-const marcarFechas = () => {
-  for (const campo of document.querySelectorAll('input[type="date"]')) campo.toggleAttribute('data-vacia', !campo.value);
-};
-new MutationObserver(marcarFechas).observe(document.querySelector('#app'), { childList: true, subtree: true });
-document.addEventListener('input', marcarFechas, true);
-document.addEventListener('change', marcarFechas, true);
 
 // celular: el teclado tapaba el campo donde se escribe. Cuando el teclado termina de subir
 // (cambia el alto visible), el campo se lleva al centro de lo que se ve.

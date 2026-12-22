@@ -1,4 +1,5 @@
 from django.urls import path
+from .clinica import CambiosView, CitasView, FichasView, FichaView, NinoClinicoView, RegistrosView, RegistroView
 from .dictado import DictadoView, SaludView
 from .movimientos import RegistrarMovimientoView, UnirProductosView
 from .views import (
@@ -38,6 +39,13 @@ urlpatterns = [
     path('usuarios/', UsuariosListCreateView.as_view(), name='usuarios-list-create'),
     path('residentes/', ResidentesListCreateView.as_view(), name='residentes-list-create'),
     path('roperia/minimos/', MinimosRoperiaView.as_view(), name='roperia-minimos'),
+    path('clinica/fichas/', FichasView.as_view(), name='fichas'),
+    path('clinica/fichas/<str:residente_id>/', FichaView.as_view(), name='ficha'),
+    path('clinica/ninos/<str:residente_id>/', NinoClinicoView.as_view(), name='nino-clinico'),
+    path('clinica/cambios/', CambiosView.as_view(), name='cambios-clinicos'),
+    path('clinica/citas/', CitasView.as_view(), name='citas'),
+    path('clinica/registros/<str:tipo>/', RegistrosView.as_view(), name='registros'),
+    path('clinica/registros/<str:tipo>/<str:doc_id>/', RegistroView.as_view(), name='registro'),
     path('residentes/<str:doc_id>/', ResidenteDetailView.as_view(), name='residente-detail'),
     path('usuarios/<str:doc_id>/', UsuarioDetailView.as_view(), name='usuario-detail'),
 ]

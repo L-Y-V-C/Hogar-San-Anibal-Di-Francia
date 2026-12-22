@@ -52,6 +52,30 @@ export function texto({ min = 1, max, tipo = 'libre', que = 'este campo', opcion
 // ---------- numeros ----------
 
 // solo digitos y una coma o punto
+// varias lineas: guarda los saltos y acepta cualquier signo (ej. "< 5 µg")
+export function parrafo({ max, que }) {
+  return entrada => {
+    const valor = String(entrada ?? '').normalize('NFC').split(/\r?\n/).map(limpiarLinea).join('\n').trim();
+    if (valor.length > max) return { ok: false, error: `${mayuscula(que)} puede tener hasta ${max} caracteres.` };
+    return { ok: true, valor };
+  };
+}
+
+const limpiarLinea = l => l.replace(control, ' ').trimEnd();
+
+// uno por linea -> lista sin vacios ni repetidos
+export function lista({ max, cuantos, que }) {
+  return entrada => {
+    const valor = [];
+    for (const linea of String(entrada ?? '').split(/\r?\n/).map(limpiarTexto)) {
+      if (linea && !valor.some(x => x.toLowerCase() === linea.toLowerCase())) valor.push(linea);
+    }
+    if (valor.some(x => x.length > max)) return { ok: false, error: `Cada línea puede tener hasta ${max} caracteres.` };
+    if (valor.length > cuantos) return { ok: false, error: `Puedes escribir hasta ${cuantos} ${que}.` };
+    return { ok: true, valor };
+  };
+}
+
 const formatoNumero = /^\d+([.,]\d+)?$/;
 
 // minimoExcluido: tiene que ser mayor que min, no igual
@@ -115,6 +139,12 @@ function isoDe(fecha) {
   return `${fecha.getFullYear()}-${dos(fecha.getMonth() + 1)}-${dos(fecha.getDate())}`;
 }
 
+// para apagar en el calendario los dias que no se pueden elegir
+export function limitesVencimiento() {
+  const hoy = new Date();
+  return { min: isoDe(hoy), max: isoDe(new Date(hoy.getFullYear() + 10, hoy.getMonth(), hoy.getDate())) };
+}
+
 // no puede haber pasado ni ser de mas de 10 años
 export function vencimiento(entrada) {
   const valor = limpiarTexto(entrada);
@@ -125,6 +155,56 @@ export function vencimiento(entrada) {
   if (valor < isoDe(hoy)) return { ok: false, error: 'Esa fecha ya pasó: si el producto está vencido, no lo registres.' };
   if (valor > isoDe(limite)) return { ok: false, error: 'La fecha de vencimiento está demasiado lejos. Revísala.' };
   return { ok: true, valor };
+}
+
+// '' o una fecha que ya paso
+export function nacimiento(entrada) {
+  const valor = limpiarTexto(entrada);
+  if (!valor) return { ok: true, valor: '' };
+  if (!fechaValida(valor) || valor < '1900-01-01') return { ok: false, error: 'La fecha de nacimiento no es válida.' };
+  if (valor > isoDe(new Date())) return { ok: false, error: 'La fecha de nacimiento no puede ser futura.' };
+  return { ok: true, valor };
+}
+
+// de un certificado o carnet: puede estar ya vencido
+export function venceDocumento(entrada) {
+  const valor = limpiarTexto(entrada);
+  if (!valor) return { ok: true, valor: '' };
+  if (!fechaValida(valor) || valor < '1900-01-01' || valor > '2100-12-31') return { ok: false, error: 'La fecha de vencimiento no es válida.' };
+  return { ok: true, valor };
+}
+
+// fecha obligatoria de algo que ya paso (consulta, signos, episodio)
+export function fechaPasada(entrada) {
+  const valor = limpiarTexto(entrada);
+  if (!fechaValida(valor) || valor < '1900-01-01') return { ok: false, error: 'Pon una fecha válida.' };
+  if (valor > isoDe(new Date())) return { ok: false, error: 'La fecha no puede ser futura.' };
+  return { ok: true, valor };
+}
+
+export function fechaCita(entrada) {
+  const valor = limpiarTexto(entrada);
+  return fechaValida(valor) && valor >= '1900-01-01' && valor <= '2100-12-31' ? { ok: true, valor } : { ok: false, error: 'Pon la fecha de la cita.' };
+}
+
+export function hora(entrada) {
+  const valor = limpiarTexto(entrada);
+  return !valor || /^([01]\d|2[0-3]):[0-5]\d$/.test(valor) ? { ok: true, valor } : { ok: false, error: 'Escribe la hora y elige a. m. o p. m.' };
+}
+
+export function dni(entrada) {
+  const valor = limpiarTexto(entrada).replace(/\s/g, '');
+  return !valor || /^\d{8}$/.test(valor) ? { ok: true, valor } : { ok: false, error: 'El DNI tiene que tener 8 números.' };
+}
+
+// una linea con cualquier signo (ej. "1/2 tableta")
+export function linea({ max, que, opcional = true }) {
+  return entrada => {
+    const valor = limpiarTexto(entrada);
+    if (!valor && !opcional) return { ok: false, error: `Escribe ${que}.` };
+    if (valor.length > max) return { ok: false, error: `${mayuscula(que)} puede tener hasta ${max} caracteres.` };
+    return { ok: true, valor };
+  };
 }
 
 // '' o una fecha valida
@@ -291,6 +371,35 @@ export const reglas = {
   casa: texto({ min: 2, max: 30, tipo: 'nombre', que: 'la casa' }),
   notaTalla: texto({ max: 100, tipo: 'libre', que: 'la nota', opcional: true }),
   tipoPrenda: texto({ max: 30, tipo: 'producto', que: 'el tipo', opcional: true }),
+  // Historial clínico (igual que backend/api/clinica.py)
+  nacimiento,
+  venceDocumento,
+  alergias: lista({ max: 120, cuantos: 30, que: 'alergias' }),
+  diagnosticos: lista({ max: 120, cuantos: 30, que: 'diagnósticos' }),
+  fechaPasada,
+  fechaCita,
+  hora,
+  dni,
+  doctor: linea({ max: 60, que: 'el nombre del doctor', opcional: false }),
+  doctorOpcional: linea({ max: 60, que: 'el nombre del doctor' }),
+  especialidad: linea({ max: 60, que: 'la especialidad' }),
+  motivo: linea({ max: 120, que: 'el motivo', opcional: false }),
+  lugarAtencion: linea({ max: 60, que: 'el lugar' }),
+  anio: entrada => {
+    const valor = limpiarTexto(entrada);
+    const hoy = new Date().getFullYear();
+    return /^\d{4}$/.test(valor) && valor >= 1900 && valor <= hoy ? { ok: true, valor } : { ok: false, error: 'Elige el año.' };
+  },
+  acompanante: linea({ max: 60, que: 'quién lo llevó' }),
+  medicamento: linea({ max: 80, que: 'el nombre del medicamento', opcional: false }),
+  dosis: linea({ max: 60, que: 'la dosis' }),
+  frecuencia: linea({ max: 60, que: 'la frecuencia' }),
+  detalle: linea({ max: 200, que: 'el detalle' }),
+  enfermedad: linea({ max: 120, que: 'la enfermedad', opcional: false }),
+  desde: linea({ max: 60, que: 'desde cuándo' }),
+  fechaVacuna: entrada => (limpiarTexto(entrada) ? fechaPasada(entrada) : { ok: true, valor: '' }),
+  textoClinico: parrafo({ max: 2000, que: 'el texto' }),
+  numeroDocumento: texto({ max: 30, tipo: 'libre', que: 'el número', opcional: true }),
   marcaOpcional: texto({ max: 40, tipo: 'producto', que: 'la marca', opcional: true }),
 };
 
@@ -333,6 +442,13 @@ export const largos = {
   casa: 30,
   notaTalla: 100,
   tipoPrenda: 30,
+  numeroDocumento: 30,
+  textoClinico: 2000,
+  medicamento: 80,
+  dosis: 60,
+  motivo: 120,
+  detalle: 200,
+  dni: 8,
 };
 
 function mayuscula(texto) {
@@ -348,6 +464,7 @@ const reglaDeCampo = {
   'proveedor-nombre': reglas.nombreProveedor, 'proveedor-telefono': reglas.telefonoOpcional,
   'comprador-nombre': reglas.nombreComprador, 'comprador-telefono': reglas.telefonoOpcional,
   'cuenta-nombre': reglas.nombreCuenta, 'cuenta-usuario': reglas.nombreUsuario, 'mi-usuario': reglas.nombreUsuario, 'clave-nueva': reglas.claveNueva,
+  dni: reglas.dni, nacimiento: reglas.nacimiento, 'certificado-vence': reglas.venceDocumento, 'conadis-vence': reglas.venceDocumento,
   vencimiento: reglas.vencimiento,
   'actividad-otra': reglas.actividadOtra, 'para-otro': reglas.nino, 'lugar-otro': reglas.lugar, 'motivo-baja-otro': reglas.motivoBaja, 'envase-otro': reglas.envaseOtro,
   'codigo-barras': reglas.codigoBarrasOpcional, 'lote-codigo': reglas.loteCodigo, 'comprobante-numero': reglas.comprobanteNumero,

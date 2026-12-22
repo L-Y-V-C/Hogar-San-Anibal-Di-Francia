@@ -1,13 +1,14 @@
 // piezas de los formularios de las ventanas
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { largos, revisarCampo } from '../validacion.js';
+import { largos, limitesVencimiento, revisarCampo } from '../validacion.js';
 import { estado } from '../estado.js';
 import { cerrarModal, intentar, Invalido, anotarBorrador } from '../acciones.js';
 import { textoPresentacion, nombreCategoria, colorCategoria, motivosBajaRopa } from '../logica/comunes.js';
 import { textoMerch, textoTipo } from '../logica/merch.js';
 import { opcionesPorCasa, ninosDelGrupo, reparto, prendasConTalla } from '../logica/roperia.js';
 import { Desplegable } from './Desplegable.jsx';
+import { CampoFecha } from './Fecha.jsx';
 import { IconoOjo } from '../assets/iconos.jsx';
 
 // error del formulario: sale debajo de su campo, lo marca y lo enfoca; si no es de un campo, al final
@@ -82,16 +83,21 @@ export function useFormulario() {
     let espera = null;
     const escribio = e => {
       clearTimeout(espera);
-      alEscribir.current(e.target);
+      // despues de que el campo guarde lo escrito: si se redibuja antes, se pierde la primera tecla
+      const { target } = e;
+      setTimeout(() => form.isConnected && alEscribir.current(target), 0);
     };
     const salio = e => {
-      const { id, value, type } = e.target;
+      const { id, type } = e.target;
+      // las fechas se ven como 10/05/2026 pero se guardan como 2026-05-10
+      const escrito = campo => campo?.dataset.valor ?? campo?.value;
+      const value = escrito(e.target);
       if (type === 'hidden' || !value) return;
       const distinta = id === 'clave-repetida' && value !== form.querySelector('#clave-nueva')?.value;
       const error = distinta ? 'Las contraseñas no coinciden.' : revisarCampo(id, value);
       clearTimeout(espera);
       // un momento despues: si salio por tocar "Guardar", el boton no se mueve bajo el dedo
-      if (error) espera = setTimeout(() => form.isConnected && !ocupado.current && form.querySelector(`[id="${id}"]`)?.value === value && ponerError(error, id), 250);
+      if (error) espera = setTimeout(() => form.isConnected && !ocupado.current && escrito(form.querySelector(`[id="${id}"]`)) === value && ponerError(error, id), 250);
     };
     const enviado = () => clearTimeout(espera);
     form.addEventListener('input', escribio);
@@ -267,10 +273,15 @@ export function Botones({ textoGuardar, enviando = false, clase = 'btn-verde', c
 // f: lo que devuelve useFormulario
 export function MensajeError({ f }) {
   const { texto, caja } = f.aviso;
+  const final = useRef(null);
+  // el aviso del final puede quedar fuera de la vista
+  useEffect(() => {
+    if (texto && !caja) final.current?.scrollIntoView({ block: 'nearest' });
+  }, [texto, caja]);
   return (
     <>
       {caja && texto && createPortal(<small className="campo-error del-formulario" role="alert">{texto}</small>, caja)}
-      <p className="error" id="error">{caja ? '' : texto}</p>
+      <p className="error" id="error" ref={final}>{caja ? '' : texto}</p>
     </>
   );
 }
@@ -285,22 +296,18 @@ export function sobreProducto(item, antes = '') {
 // inicial: fecha ya elegida, null si no tiene fecha (al editar)
 export function CampoVencimiento({ inicial }) {
   const [sinFecha, setSinFecha] = useState(inicial === null);
-  const fecha = useRef(null);
 
   return (
     <div className="campo">
       <label htmlFor="vencimiento">VENCE</label>
-      <input id="vencimiento" name="vencimiento" type="date" ref={fecha} disabled={sinFecha} defaultValue={inicial || ''} />
+      <CampoFecha id="vencimiento" inicial={inicial} desactivado={sinFecha} {...limitesVencimiento()} />
       <label className="check-campo">
         <input
           type="checkbox"
           id="sin-vencimiento"
           name="sin-vencimiento"
           checked={sinFecha}
-          onChange={e => {
-            setSinFecha(e.target.checked);
-            if (e.target.checked) fecha.current.value = '';
-          }}
+          onChange={e => setSinFecha(e.target.checked)}
         />
         No tiene fecha
       </label>

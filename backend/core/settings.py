@@ -128,6 +128,9 @@ CACHES = {
         'LOCATION': os.getenv('CACHE_DIR', os.path.join(tempfile.gettempdir(), 'hogar-cache')),
     }
 }
+# en tu PC hay un solo proceso: en memoria (en Windows los archivos fallan con varias peticiones a la vez)
+if DEBUG:
+    CACHES = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}
 
 # ---------- Dictado con IA ----------
 # Opcional: sin ningun proveedor, el dictado usa solo el reconocimiento local.

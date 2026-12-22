@@ -39,6 +39,7 @@ from rest_framework.views import APIView
 from api import categorias, movimientos
 from api.couchdb_service import COUCHDB_URL, BASES, _request, create_document, get_documents_by_type, slug
 from api.movimientos import ZONA, RegistrarMovimientoView
+from api.clinica import FichaView, RegistrosView
 from api.views import (
     CompradoresListCreateView, DonadoresListCreateView, InventarioListCreateView, ProveedoresListCreateView, ResidentesListCreateView,
     UsuariosListCreateView,
@@ -75,13 +76,11 @@ EQUIPO = [
 NOMBRE_AREA = {'direccion': 'Dirección', 'secretaria': 'Secretaría', 'salud': 'Medicina', 'cocina': 'Cocina', 'terapia': 'Terapia'}
 # cuentas del equipo que hace el proyecto: solo con --reiniciar (en la PC de cada uno, nunca en Railway).
 # Las contraseñas NO van aqui (el repositorio lo puede ver cualquiera): van en el backend/.env de cada uno,
-# que no se sube a git:   CLAVES_EQUIPO=neymi:<clave>,luigi:<clave>,alan:<clave>,pochano:<clave>
+# que no se sube a git:   CLAVES_EQUIPO=neymi:<clave>,luigi:<clave>
 # La primera es la cuenta principal (nadie le puede quitar el rol de Administrador ni desactivarla)
 CUENTAS_LOCALES = [
     ('neymi', 'Neymi', 'Administrador'),
     ('luigi', 'Luigi', 'Administrador'),
-    ('alan', 'Alan', 'Administrador'),
-    ('pochano', 'Pochano', 'Administrador'),
 ]
 
 
@@ -96,14 +95,14 @@ def claves_equipo():
     faltan = [u for u, *_ in CUENTAS_LOCALES if not claves.get(u)]
     if faltan:
         raise CommandError('Faltan las contraseñas de ' + ', '.join(faltan) + '. Pídelas al equipo y ponlas en backend/.env:\n'
-                           '  CLAVES_EQUIPO=neymi:<clave>,luigi:<clave>,alan:<clave>,pochano:<clave>')
+                           '  CLAVES_EQUIPO=neymi:<clave>,luigi:<clave>')
     for u, *_ in CUENTAS_LOCALES:
         if _clave_invalida(claves[u]):
             raise CommandError(f'CLAVES_EQUIPO, {u}: {_clave_invalida(claves[u])}')
     return claves
 # con --reiniciar no se crean los usuarios de prueba (EQUIPO): los movimientos de cada area
 # los registra alguien del equipo, asi en el historial aparecen ellos
-AREAS_LOCALES = {'direccion': 'neymi', 'secretaria': 'luigi', 'salud': 'alan', 'terapia': 'alan', 'cocina': 'pochano'}
+AREAS_LOCALES = {'direccion': 'neymi', 'secretaria': 'luigi', 'salud': 'neymi', 'terapia': 'neymi', 'cocina': 'luigi'}
 
 # quien registra cada cosa (se elige uno al azar, siempre igual para los mismos datos)
 QUIEN = {
@@ -296,6 +295,93 @@ RESIDENTES = [
     ('Hugo', 'Josefinos', 'M', '30', '', '40', '', ''),
 ]
 
+# Historial clínico: fichas inventadas (nombre, edad, datos). 'vence' en dias desde hoy
+FICHAS = [
+    ('Mateo Alejandro', 12, {'sangre': 'O+', 'sexo': 'Masculino', 'dni': '70000001', 'alergias': ['Penicilina', 'Sulfas'], 'otrasAlergias': ['Maní'],
+                             'enfermedades': [
+                                 {'nombre': 'Epilepsia', 'tipo': 'Neurológica', 'estado': 'La tiene ahora', 'desde': 'Los 3 años', 'doctor': 'Dra. Salas', 'especialidad': 'Neurología',
+                                  'lugar': 'Hospital del Niño', 'control': 'Cada 2 meses', 'cuidados': 'No dejarlo solo en el baño ni en la escalera.',
+                                  'queHacer': 'Ponerlo de costado, no sujetarlo y contar cuánto dura. Si pasa de 5 minutos, llevarlo a emergencia.', 'detalle': 'Se sacude todo el cuerpo'},
+                                 {'nombre': 'Parálisis cerebral', 'tipo': 'Neurológica', 'estado': 'La tiene ahora', 'desde': 'Al nacer'},
+                                 {'nombre': 'Varicela', 'tipo': 'Infecciosa', 'estado': 'Ya se curó', 'desde': '2021'},
+                                 {'nombre': 'Manchas en la piel', 'estado': 'En estudio', 'desde': '2026', 'detalle': 'Falta la cita con el dermatólogo'}],
+                             'terapias': [{'nombre': 'Física', 'frecuencia': '2 veces a la semana'}],
+                             'vacunas': [{'nombre': 'Influenza', 'dosis': 'Anual', 'fecha': '2026-05-14'}, {'nombre': 'VPH', 'dosis': 'Única', 'fecha': '2025-08-20'}],
+                             'familiares': [{'nombre': 'Asma', 'quien': 'Madre'}],
+                             'notas': 'Se pone nervioso en las consultas: ir con alguien de confianza.',
+                             'certificado': ('CD-0001', 400), 'conadis': ('CN-0001', 25)}),
+    ('Thiago', 15, {'sangre': 'A+', 'sinAlergias': True, 'enfermedades': [{'nombre': 'Síndrome de Down', 'tipo': 'Genética', 'estado': 'La tiene ahora', 'desde': 'Al nacer'}], 'certificado': ('CD-0002', -10), 'conadis': ('CN-0002', 700)}),
+    ('Bruno', 14, {'alergias': ['Ibuprofeno'], 'enfermedades': [{'nombre': 'Epilepsia', 'tipo': 'Neurológica', 'estado': 'En estudio'}]}),
+    # el más lleno, para ver cómo queda con mucho escrito
+    ('Hugo', 17, {'sangre': 'O-', 'sexo': 'Masculino', 'dni': '70000004', 'alergias': ['Penicilina', 'Ibuprofeno', 'Carbamazepina'], 'otrasAlergias': ['Mariscos', 'Látex', 'Picadura de abeja'],
+                  'enfermedades': [
+                      {'nombre': 'Epilepsia', 'tipo': 'Neurológica', 'estado': 'La tiene ahora', 'desde': '2012', 'doctor': 'Dra. Salas', 'especialidad': 'Neurología', 'lugar': 'Hospital del Niño',
+                       'control': 'Cada mes', 'cuidados': 'No dejarlo solo en el baño. Que duerma sus 8 horas y no se salte ninguna toma.',
+                       'queHacer': 'Ponerlo de costado y contar cuánto dura. Si pasa de 5 minutos, llevarlo a emergencia.', 'detalle': 'Le dan más cuando tiene fiebre o duerme poco'},
+                      {'nombre': 'Discapacidad intelectual', 'tipo': 'Desarrollo y conducta', 'estado': 'La tiene ahora', 'desde': 'Al nacer', 'doctor': 'Dr. Quiroz', 'especialidad': 'Psiquiatría', 'control': 'Cada 6 meses'},
+                      {'nombre': 'Asma', 'tipo': 'Respiratoria', 'estado': 'Controlada', 'desde': '2015', 'doctor': 'Dr. Rivas', 'especialidad': 'Pediatría', 'control': 'Cada 3 meses',
+                       'queHacer': 'Sentarlo, darle 2 inhalaciones y esperar. Si no mejora, llevarlo a emergencia.'},
+                      {'nombre': 'Escoliosis', 'tipo': 'Huesos y músculos', 'estado': 'La tiene ahora', 'desde': '2020', 'doctor': 'Dr. Paredes', 'especialidad': 'Traumatología', 'control': 'Una vez al año'},
+                      {'nombre': 'Gastritis', 'tipo': 'Digestiva', 'estado': 'Controlada', 'desde': '2024', 'detalle': 'Evitar ají y comidas con mucha grasa'},
+                      {'nombre': 'Manchas en la piel', 'estado': 'En estudio', 'desde': '2026', 'detalle': 'Falta la cita con el dermatólogo'},
+                      {'nombre': 'Varicela', 'tipo': 'Infecciosa', 'estado': 'Ya se curó', 'desde': '2016'}],
+                  'terapias': [{'nombre': 'Física', 'frecuencia': '3 veces a la semana'}, {'nombre': 'De lenguaje', 'frecuencia': '1 vez a la semana'}, {'nombre': 'Ocupacional', 'frecuencia': '2 veces a la semana'}],
+                  'vacunas': [{'nombre': 'Influenza', 'dosis': 'Anual', 'fecha': '2026-05-14'}, {'nombre': 'COVID-19', 'dosis': 'Refuerzo', 'fecha': '2025-04-10'}, {'nombre': 'Tétanos y difteria (dT)', 'dosis': 'Refuerzo', 'fecha': '2024-03-02'},
+                              {'nombre': 'VPH', 'dosis': 'Única', 'fecha': '2022-08-20'}, {'nombre': 'Hepatitis B', 'dosis': '3.ª dosis', 'fecha': '2010-02-11'}, {'nombre': 'BCG', 'dosis': 'Única'}],
+                  'familiares': [{'nombre': 'Epilepsia o convulsiones', 'quien': 'Hermano o hermana', 'detalle': 'Solo de bebé, con fiebre'}, {'nombre': 'Salud mental', 'quien': 'Madre', 'detalle': 'Depresión'},
+                                 {'nombre': 'Alcohol', 'quien': 'Padre, Abuelo paterno'}, {'nombre': 'Drogas', 'quien': 'Padre'}, {'nombre': 'Cáncer', 'quien': 'Abuela materna', 'detalle': 'De estómago'},
+                                 {'nombre': 'Diabetes', 'quien': 'Madre, Abuela materna'}],
+                  'notas': 'Le asustan los ruidos fuertes. Toma mejor la medicina con yogur. Llamar siempre a la Hna. Rosa antes de llevarlo a una cita.',
+                  'certificado': ('CD-0004', 45), 'conadis': ('CN-0004', 500)}),
+]
+
+# registros inventados: (niño, tipo, datos). Los dias son desde hoy (negativo = antes)
+_MATEO, _THIAGO, _BRUNO, _HUGO = 'Mateo Alejandro', 'Thiago', 'Bruno', 'Hugo'
+REGISTROS = [
+    (_MATEO, 'visita', {'fecha': -65, 'hora': '09:30', 'doctor': 'Dra. Salas', 'especialidad': 'Neurología', 'motivo': 'Control de epilepsia',
+                        'diagnosticos': ['Epilepsia'], 'signos': {'talla': 141, 'peso': 34.5, 'temperatura': 36.6, 'sistolica': 104, 'diastolica': 66, 'cardiaca': 88},
+                        'medicamentos': [{'nombre': 'Ácido valproico 250 mg/5 ml', 'dosis': '5 ml', 'frecuencia': 'Cada 12 horas'}], 'activar': True,
+                        'indicaciones': 'Anotar cada episodio con su duración.'}),
+    (_MATEO, 'visita', {'fecha': -34, 'hora': '10:00', 'doctor': 'Dr. Paredes', 'especialidad': 'Traumatología', 'motivo': 'Control de cadera',
+                        'examen': 'Buena movilidad, sin dolor.', 'signos': {'talla': 142, 'peso': 35}, 'indicaciones': 'Seguir con la terapia física.'}),
+    (_MATEO, 'visita', {'clases': ['Operación'], 'fecha': -1900, 'soloAnio': True, 'motivo': 'Cadera', 'examen': 'Quedó bien, con control cada año.'}),
+    (_MATEO, 'visita', {'clases': ['Emergencia', 'Hospitalización'], 'fecha': -50, 'salida': -47, 'lugar': 'Hospital del Niño', 'acompanante': 'Hna. Rosa', 'motivo': 'Neumonía',
+                        'examen': 'Le pusieron oxígeno y antibiótico. Salió sin fiebre.'}),
+    (_MATEO, 'visita', {'fecha': -6, 'hora': '09:00', 'lugar': 'Hospital del Niño', 'acompanante': 'Hna. Rosa', 'doctor': 'Dra. Salas', 'especialidad': 'Neurología', 'motivo': 'Control de epilepsia',
+                        'diagnosticos': ['Epilepsia'], 'signos': {'talla': 142, 'peso': 35.6, 'temperatura': 36.5, 'respiratoria': 20, 'sistolica': 106, 'diastolica': 68,
+                                                                  'cardiaca': 86, 'saturacion': 98},
+                        'medicamentos': [{'nombre': 'Ácido valproico 250 mg/5 ml', 'dosis': '7.5 ml', 'frecuencia': 'Cada 12 horas'},
+                                         {'nombre': 'Clonazepam 2 mg', 'dosis': '1/4 de tableta', 'frecuencia': 'En la noche'}], 'activar': True,
+                        'estudios': 'Electroencefalograma', 'proxima': {'fecha': 24, 'hora': '09:00', 'doctor': 'Dra. Salas', 'especialidad': 'Neurología', 'motivo': 'Resultado del electroencefalograma'}}),
+    (_MATEO, 'signos', {'fecha': -1, 'hora': '08:00', 'signos': {'temperatura': 36.8, 'cardiaca': 90, 'saturacion': 97}}),
+    (_MATEO, 'episodio', {'fecha': -20, 'hora': '15:20', 'clase': 'Convulsión', 'minutos': 2, 'descripcion': 'Durante la siesta.', 'accion': 'Se le puso de costado.'}),
+    (_MATEO, 'episodio', {'fecha': -8, 'hora': '21:10', 'clase': 'Espasmo', 'minutos': 0.5, 'descripcion': 'En los brazos.'}),
+    (_THIAGO, 'visita', {'fecha': -15, 'doctor': 'Dr. Rivas', 'especialidad': 'Pediatría', 'motivo': 'Control mensual', 'signos': {'talla': 150, 'peso': 48.2, 'temperatura': 36.4}}),
+    (_THIAGO, 'cita', {'fecha': 3, 'hora': '11:00', 'doctor': 'Dr. Rivas', 'especialidad': 'Pediatría', 'motivo': 'Control mensual'}),
+    (_BRUNO, 'cita', {'fecha': 3, 'hora': '15:30', 'especialidad': 'Neurología', 'motivo': 'Primera consulta'}),
+    (_HUGO, 'visita', {'clases': ['Operación'], 'fecha': -2900, 'soloAnio': True, 'motivo': 'Apendicitis', 'lugar': 'Hospital Regional'}),
+    (_HUGO, 'visita', {'clases': ['Hospitalización'], 'fecha': -420, 'salida': -415, 'lugar': 'Hospital del Niño', 'acompanante': 'Hna. Rosa', 'motivo': 'Crisis de asma', 'examen': 'Oxígeno y nebulizaciones.'}),
+    (_HUGO, 'visita', {'clases': ['Emergencia', 'Operación', 'Hospitalización'], 'fecha': -200, 'salida': -194, 'lugar': 'Hospital Regional', 'acompanante': 'Hno. Luis', 'motivo': 'Fractura del brazo',
+                       'examen': 'Se cayó durante una convulsión. Le pusieron una placa.'}),
+    (_HUGO, 'visita', {'fecha': -40, 'hora': '10:30', 'doctor': 'Dr. Rivas', 'especialidad': 'Pediatría', 'motivo': 'Control de asma', 'diagnosticos': ['Asma'], 'acompanante': 'Hna. Rosa',
+                       'signos': {'talla': 158, 'peso': 50.1, 'temperatura': 36.5, 'saturacion': 96}}),
+    (_HUGO, 'visita', {'clases': ['Emergencia'], 'fecha': -18, 'hora': '22:15', 'lugar': 'Hospital del Niño', 'acompanante': 'Hna. Rosa', 'motivo': 'Convulsión de más de 5 minutos'}),
+    (_HUGO, 'visita', {'fecha': -4, 'hora': '09:00', 'doctor': 'Dra. Salas', 'especialidad': 'Neurología', 'motivo': 'Control de epilepsia', 'diagnosticos': ['Epilepsia'], 'acompanante': 'Hna. Rosa',
+                       'signos': {'talla': 158, 'peso': 49.6, 'temperatura': 36.7, 'respiratoria': 18, 'sistolica': 110, 'diastolica': 70, 'cardiaca': 82, 'saturacion': 97}}),
+    *[(_HUGO, 'medicamento', {'nombre': n, 'dosis': d, 'frecuencia': f, 'desde': desde, 'nota': nota, **({'hasta': hasta} if hasta else {})}) for n, d, f, desde, hasta, nota in (
+        ('Levetiracetam 1000 mg', '1 tableta', 'Cada 12 horas', -300, None, ''), ('Valproato de sodio 500 mg', '1 tableta', 'Cada 8 horas', -300, None, 'Después de comer'),
+        ('Clonazepam 2 mg', '1/2 tableta', 'En la noche', -120, None, ''), ('Salbutamol inhalador', '2 inhalaciones', 'Solo si le falta el aire', -420, None, ''),
+        ('Omeprazol 20 mg', '1 cápsula', 'En ayunas', -90, None, ''), ('Risperidona 1 mg', '1/2 tableta', 'Cada 12 horas', -60, None, ''),
+        ('Calcio con vitamina D', '1 tableta', 'Una vez al día', -194, None, ''), ('Fenobarbital 100 mg', '1 tableta', 'En la noche', -900, -300, 'Le daba mucho sueño'))],
+    *[(_HUGO, 'episodio', {'fecha': dia, 'hora': hora, 'clase': clase, 'minutos': minutos, 'descripcion': que, 'accion': hizo}) for dia, hora, clase, minutos, que, hizo in (
+        (-2, '06:40', 'Convulsión', 1.5, 'Al despertar. Se le fueron los ojos y se sacudió todo el cuerpo.', 'Se le puso de costado.'), (-5, '14:10', 'Ausencia', 0.25, 'Se quedó mirando fijo en clase.', ''),
+        (-9, '20:30', 'Espasmo', 0.5, 'En el brazo derecho.', ''), (-18, '21:50', 'Convulsión', 7, 'Tenía fiebre.', 'Se le llevó a emergencia.'), (-24, '11:00', 'Espasmo', 1, 'En las piernas, después de terapia.', ''),
+        (-38, '05:20', 'Convulsión', 2, 'Durmiendo.', 'Se le puso de costado.'), (-55, '16:45', 'Ausencia', 0.5, 'Durante la comida.', ''))],
+    (_HUGO, 'cita', {'fecha': 6, 'hora': '08:30', 'doctor': 'Dr. Paredes', 'especialidad': 'Traumatología', 'motivo': 'Control de la placa del brazo'}),
+    (_HUGO, 'cita', {'fecha': 13, 'hora': '10:00', 'especialidad': 'Dermatología', 'motivo': 'Manchas en la piel'}),
+    (_HUGO, 'cita', {'fecha': 26, 'hora': '09:00', 'doctor': 'Dra. Salas', 'especialidad': 'Neurología', 'motivo': 'Control de epilepsia'}),
+]
+
 SUBCATEGORIA = {
     **dict.fromkeys(['Arroz', 'Chuño', 'Fideos tallarín Don Vittorio', 'Azúcar rubia', 'Lenteja', 'Quinua'], 'secos'),
     **dict.fromkeys(['Avena tradicional', 'Cocoa', 'Mates filtrantes de manzanilla'], 'desayunos'),
@@ -434,6 +520,7 @@ class Command(BaseCommand):
                          'calzado': calzado, 'calzadoTipo': calzado_tipo, 'nota': nota,
                          'tiene': dict(zip(categorias.PRENDAS_POR_NINO, TIENE[n]))}, saltar_repetido=True))
         self.stdout.write(f'Tallas: {hechos} nuevos')
+        self._fichas()
         for datos, movs in MERCH:
             eventos += self._crear({'categoria': 'Merchandising', **datos}, movs, merch=True)
 
@@ -463,7 +550,7 @@ class Command(BaseCommand):
         # antes de borrar: si faltan las contraseñas no se toca nada
         claves = claves_equipo()
         self.stdout.write(f'Base: {COUCHDB_URL}')
-        self.stdout.write(self.style.WARNING('Se BORRAN todos los usuarios, productos, movimientos, donadores, proveedores y compradores de esta base.'))
+        self.stdout.write(self.style.WARNING('Se BORRAN todos los usuarios, productos, movimientos, donadores, proveedores, compradores, niños y fichas clínicas de esta base.'))
         if not si and input('¿Borrar todo y cargar los datos de prueba? [s/N] ').strip().lower() not in ('s', 'si', 'sí'):
             raise CommandError('Cancelado: no se borro nada')
 
@@ -500,7 +587,8 @@ class Command(BaseCommand):
         admins = [c for c in (cuentas if status == 200 else []) if c.get('rol') == 'Administrador' and c.get('activo', True)]
         if not admins:
             raise CommandError('No hay ningun Administrador: crealo primero con "python manage.py crear_usuario"')
-        return self._cuenta(admins[0])
+        # primero la cuenta principal
+        return self._cuenta(next((c for c in admins if c.get('principal')), admins[0]))
 
     @staticmethod
     def _cuenta(c):
@@ -516,14 +604,44 @@ class Command(BaseCommand):
         # si alguno no se pudo crear, lo hace el administrador
         return {area: equipo.get(area, self.usuario) for *_, area in EQUIPO}
 
-    def _post(self, vista, ruta, datos, saltar_repetido=False, usuario=None):
-        req = self.fabrica.post(ruta, datos, format='json')
+    def _fichas(self):
+        """Historial clínico de algunos niños (los que ya tienen ficha se saltan)."""
+        residentes, _ = get_documents_by_type('residente')
+        ids = {r['nombre']: r['_id'] for r in residentes}
+        hoy = self.ahora.date()
+        hechas = 0
+        for nombre, edad, datos in FICHAS:
+            datos = {**datos, 'nacimiento': (hoy - timedelta(days=edad * 365 + 100)).isoformat()}
+            for campo in ('certificado', 'conadis'):
+                if campo in datos:
+                    numero, dias = datos[campo]
+                    datos[campo] = {'numero': numero, 'vence': (hoy + timedelta(days=dias)).isoformat()}
+            if self._post(FichaView, f'/api/clinica/fichas/{ids[nombre]}/', datos, saltar_repetido=True, metodo='put', residente_id=ids[nombre]):
+                hechas += 1
+        self.stdout.write(f'Fichas clínicas: {hechas} nuevas')
+
+        # a quien ya tiene registros no se le agrega nada
+        con_registros = {d['residente_id'] for tipo in ('visita', 'signos', 'medicamento', 'episodio', 'cita') for d in get_documents_by_type(tipo)[0]}
+        dia = lambda n: (hoy + timedelta(days=n)).isoformat()
+        registros = 0
+        for nombre, tipo, datos in REGISTROS:
+            if ids[nombre] in con_registros:
+                continue
+            datos = {**datos, **{c: dia(datos[c]) for c in ('fecha', 'salida', 'desde', 'hasta') if c in datos}, 'residente_id': ids[nombre]}
+            if 'proxima' in datos:
+                datos['proxima'] = {**datos['proxima'], 'fecha': dia(datos['proxima']['fecha'])}
+            if self._post(RegistrosView, f'/api/clinica/registros/{tipo}/', datos, tipo=tipo):
+                registros += 1
+        self.stdout.write(f'Registros clínicos: {registros} nuevos')
+
+    def _post(self, vista, ruta, datos, saltar_repetido=False, usuario=None, metodo='post', **de_la_ruta):
+        req = getattr(self.fabrica, metodo)(ruta, datos, format='json')
         force_authenticate(req, user=usuario or self.usuario)
         # sin el limite de peticiones: no es una persona, y su contador va en la cache de archivos.
         # Con "railway ssh" esto corre como root: los archivos de cache que creara serian de root
         # y la app (que corre como otro usuario) no podria leerlos (error 500 en todo)
         with mock.patch.object(APIView, 'get_throttles', return_value=[]):
-            r = vista.as_view()(req)
+            r = vista.as_view()(req, **de_la_ruta)
         if r.status_code in (200, 201):
             return r.data
         if not (saltar_repetido and r.status_code == 409):

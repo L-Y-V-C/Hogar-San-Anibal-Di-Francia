@@ -4,6 +4,7 @@
 import { useId } from 'react';
 import { IconoFiltro } from '../assets/iconos.jsx';
 import { Desplegable } from './Desplegable.jsx';
+import { CampoFecha as Fecha } from './Fecha.jsx';
 import { abrirFiltros, cerrarFiltros, limpiarFiltros, cambiarFiltro, quitarFiltro } from '../acciones.js';
 
 export function BotonFiltros({ grupo, activos, abierto }) {
@@ -44,11 +45,12 @@ export function CampoSelect({ grupo, campo, titulo, opciones, actual, buscar }) 
 }
 
 export function CampoFecha({ grupo, campo, titulo, actual }) {
+  const id = useId();
   return (
-    <label className="campo-filtro">
-      <span>{titulo}</span>
-      <input type="date" value={actual} onChange={e => cambiarFiltro(grupo, campo, e.target.value)} />
-    </label>
+    <div className="campo-filtro">
+      <label htmlFor={id}>{titulo}</label>
+      <Fecha id={id} nombre="" valor={actual} onChange={v => cambiarFiltro(grupo, campo, v)} />
+    </div>
   );
 }
 
