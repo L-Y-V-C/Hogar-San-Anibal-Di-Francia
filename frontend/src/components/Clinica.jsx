@@ -3,10 +3,10 @@ import { useState } from 'react';
 import { estado } from '../estado.js';
 import { largos } from '../validacion.js';
 import {
-  abrirClinico, borrarRegistro, guardarEnfermedad, guardarFicha, guardarRegistro, leerCambioDosis, leerCita, leerEpisodio, leerMedicamento, leerToma, leerVisita, quitarEnfermedad,
+  abrirClinico, borrarRegistro, guardarEnfermedad, guardarFicha, guardarRegistro, leerCambioDosis, leerCita, leerEpisodio, leerMedicamento, leerToma, leerVisita, quitarEnfermedad, useMedicamentosActivos,
 } from '../accionesClinica.js';
 import {
-  buscarVisitas, cambiosDosis, clasesAtencion, clasesEpisodio, colorTipo, conInternado, duracion, especialidades, estadoAlergias, estadosCita, estadosEnfermedad, familia, fechaCorta, fechaVisita, historialSignos, internado, isoDe, leerCantidad, listasFicha, marcarClase, porMes, problemasFamilia, resumenEnfermedad, sexos, signosVitales, textoCantidad, textoClases, textoDuracion, textoHora, textoReceta, tipoDe, tiposEnfermedad, tiposSangre, titulosAtencion, todasLasAlergias,
+  buscarVisitas, cambiosDosis, clasesAtencion, clasesEpisodio, colorTipo, conInternado, duracion, especialidades, estadoAlergias, estadosCita, estadosEnfermedad, familia, fechaCorta, fechaVisita, historialSignos, internado, isoDe, leerCantidad, listasFicha, marcarClase, porMes, problemasFamilia, resumenEnfermedad, sexos, signosVitales, textoCantidad, textoClases, textoDuracion, textoHora, textoReceta, tipoDe, tiposEnfermedad, tiposSangre, titulosAtencion, todasLasAlergias, yaLoToma,
 } from '../logica/clinica.js';
 import { etiquetasNinos, nombreCompleto, opcionesPorCasa } from '../logica/roperia.js';
 import { IconoAgenda, IconoBorrar, IconoClinica, IconoSigno } from '../assets/iconos.jsx';
@@ -319,6 +319,41 @@ function aniosDesde(...fechas) {
   return Array.from({ length: actual - primero + 1 }, (_, i) => String(actual - i)).map(a => [a, a]);
 }
 
+// un medicamento recetado; activos: lo que toma ahora (null si no se compara)
+function FilaReceta({ m, activos, alQuitar }) {
+  const [nombre, setNombre] = useState(m.nombre ?? '');
+  const [dosis, setDosis] = useState(m.dosis ?? '');
+  const [frecuencia, setFrecuencia] = useState(m.frecuencia ?? '');
+  // al elegir uno parecido se vuelve a dibujar el campo con ese nombre
+  const [elegido, setElegido] = useState(0);
+  const { igual, parecido } = yaLoToma(activos ?? [], nombre);
+  // si ya lo toma, empieza con su dosis de ahora; lo que se escribio a mano no se toca
+  function ponerNombre(x) {
+    const nuevo = yaLoToma(activos ?? [], x).igual;
+    setNombre(x);
+    setDosis(d => (!d || d === igual?.dosis ? nuevo?.dosis ?? '' : d));
+    setFrecuencia(d => (!d || d === igual?.frecuencia ? nuevo?.frecuencia ?? '' : d));
+  }
+  const cambio = igual && ((dosis.trim() && dosis.trim() !== igual.dosis) || (frecuencia.trim() && frecuencia.trim() !== igual.frecuencia));
+  const id = `med-${m.n}`;
+  return (
+    <div className="receta-fila">
+      <Campo id={`${id}-nombre`} titulo="MEDICAMENTO"><Sugerido key={elegido} id={`${id}-nombre`} opciones={(activos ?? []).map(x => x.nombre)} maxLength={largos.medicamento} inicial={nombre} placeholder="Ej. Clonazepam 2 mg" onChange={ponerNombre} /></Campo>
+      <Campo id={`${id}-dosis`} titulo="DOSIS" maxLength={largos.dosis} value={dosis} onChange={e => setDosis(e.target.value)} placeholder="Ej. 1/2 tableta" />
+      <Campo id={`${id}-frecuencia`} titulo="CADA CUÁNTO" maxLength={largos.dosis} value={frecuencia} onChange={e => setFrecuencia(e.target.value)} placeholder="Ej. Cada 12 horas" />
+      <button type="button" className="btn-cerrar" aria-label="Quitar medicamento" onClick={alQuitar}>×</button>
+      {activos && nombre.trim().length > 2 && (
+        <p className="receta-aviso" role="status">
+          {igual && !cambio && <><b>Ya lo toma.</b> Si el doctor cambió la dosis, escribe la nueva.</>}
+          {cambio && <><b>Ya lo toma:</b> {textoReceta(igual) || 'sin dosis anotada'}. Al guardar cambia a la nueva.</>}
+          {parecido && <><b>Ya toma {parecido.nombre}.</b> ¿Es el mismo? <button type="button" className="link" data-accion="usar-parecido" onClick={() => { ponerNombre(parecido.nombre); setElegido(elegido + 1); }}>Sí, es ese</button></>}
+          {!igual && !parecido && <><b>Es nuevo.</b> Al guardar se agrega a lo que toma ahora.</>}
+        </p>
+      )}
+    </div>
+  );
+}
+
 let siguienteFila = 1;
 export function ModalVisita({ modal }) {
   const { registro: v, cita } = modal;
@@ -328,6 +363,8 @@ export function ModalVisita({ modal }) {
   const [filas, setFilas] = useState(() => (v?.medicamentos.length ? v.medicamentos : [{}]).map(m => ({ n: siguienteFila++, ...m })));
   const [clases, setClases] = useState(v?.clases ?? [cita?.clase ?? modal.clase ?? 'Consulta']);
   const [soloAnio, setSoloAnio] = useState(v?.soloAnio ?? false);
+  const [activar, setActivar] = useState(true);
+  const activos = useMedicamentosActivos(v?.residenteId ?? modal.residenteId);
   const [, tituloMotivo, ejemploMotivo, tituloExamen] = titulosAtencion(clases);
   const esConsulta = clases.includes('Consulta');
   // en una operacion o un internamiento no se piden, salvo que ya tenga
@@ -365,15 +402,10 @@ export function ModalVisita({ modal }) {
           </Seccion>
           {(!soloAnio || v?.medicamentos.length > 0) && <Seccion titulo="Medicamentos recetados">
             {filas.map(m => (
-              <div key={m.n} className="receta-fila">
-                <Campo id={`med-${m.n}-nombre`} titulo="MEDICAMENTO" maxLength={largos.medicamento} defaultValue={m.nombre} placeholder="Ej. Clonazepam 2 mg" />
-                <Campo id={`med-${m.n}-dosis`} titulo="DOSIS" maxLength={largos.dosis} defaultValue={m.dosis} placeholder="Ej. 1/2 tableta" />
-                <Campo id={`med-${m.n}-frecuencia`} titulo="CADA CUÁNTO" maxLength={largos.dosis} defaultValue={m.frecuencia} placeholder="Ej. Cada 12 horas" />
-                <button type="button" className="btn-cerrar" aria-label="Quitar medicamento" onClick={() => setFilas(x => x.filter(y => y.n !== m.n))}>×</button>
-              </div>
+              <FilaReceta key={m.n} m={m} activos={!v && activar ? activos : null} alQuitar={() => setFilas(x => x.filter(y => y.n !== m.n))} />
             ))}
             {filas.length < 20 && <button type="button" className="link" data-accion="otro-medicamento" onClick={() => setFilas(x => [...x, { n: siguienteFila++ }])}>+ Otro medicamento</button>}
-            {!v && <label className="check-campo"><input type="checkbox" name="activar" defaultChecked /> Actualizar también sus medicamentos activos</label>}
+            {!v && <label className="check-campo"><input type="checkbox" name="activar" checked={activar} onChange={e => setActivar(e.target.checked)} /> Ponerlo también en lo que toma ahora</label>}
           </Seccion>}
           <Seccion titulo="Estudios e indicaciones">
             <div className="dos-columnas">

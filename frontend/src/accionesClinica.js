@@ -1,5 +1,5 @@
 // acciones del historial clínico y de la agenda médica
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { getFichasAPI, getNinoClinicoAPI, guardarFichaAPI, guardarRegistroAPI, borrarRegistroAPI, getCitasAPI, getMedicamentosAPI } from './servicios/api.js';
 import { estado, refrescar } from './estado.js';
 import { abrirModal, esAdmin, falla, Invalido, leer, motivoDelServidor, mostrarToast, permitido } from './acciones.js';
@@ -72,6 +72,20 @@ export function useAlDia() {
       document.removeEventListener('visibilitychange', ponerAlDia);
     };
   }, []);
+}
+
+// lo que toma ahora un niño; null mientras carga (desde Inicio o la agenda su ficha no esta abierta)
+export function useMedicamentosActivos(residenteId) {
+  const { clinica } = estado;
+  const abierto = clinica.residenteId === residenteId ? clinica.registros : null;
+  const [traido, setTraido] = useState(null);
+  const falta = !abierto;
+  useEffect(() => {
+    let sigue = true;
+    if (falta) getNinoClinicoAPI(residenteId).then(d => sigue && setTraido(registrosDesdeDocs(d))).catch(err => console.error('No se pudieron cargar los medicamentos:', err));
+    return () => { sigue = false; };
+  }, [falta, residenteId]);
+  return (abierto ?? traido)?.medicamentos.filter(m => !m.hasta) ?? null;
 }
 
 // abre una ventana del historial; registro: el que se va a cambiar

@@ -134,10 +134,10 @@ export function TituloSeccion({ codigo, color, titulo, detalle, children }) {
   );
 }
 
-// recuadro de resumen: al tocarlo abre su seccion; unidad: [singular, plural]
-export function Recuadro({ seccion, color, Icono, numero, titulo, detalle, unidad = ['producto', 'productos'] }) {
+// recuadro de resumen: al tocarlo abre su seccion (o hace lo de alTocar); unidad: [singular, plural]
+export function Recuadro({ seccion, color, Icono, numero, titulo, detalle, unidad = ['producto', 'productos'], alTocar = () => irA(seccion) }) {
   return (
-    <button className="recuadro" data-accion="seccion" data-seccion={seccion} onClick={() => irA(seccion)}>
+    <button className="recuadro" data-accion="seccion" data-seccion={seccion} onClick={alTocar}>
       <div className="recuadro-cabecera">
         <div className={`recuadro-icono ${color}`}><Icono /></div>
         <span className="recuadro-titulo">{titulo}</span>

@@ -303,6 +303,15 @@ export function historialSignos({ visitas, signos }) {
 
 export const textoReceta = m => [m.dosis, m.frecuencia].filter(Boolean).join(' · ');
 
+// al recetar: el que ya toma con ese nombre, o uno parecido ('Clonazepam' y 'Clonazepam 2 mg')
+export function yaLoToma(activos, nombre) {
+  const buscado = nombre.trim().toLowerCase();
+  const primera = t => sinTildes(t.trim()).split(' ')[0];
+  if (buscado.length < 3) return {};
+  const igual = activos.find(m => m.nombre.toLowerCase() === buscado);
+  return igual ? { igual } : { parecido: activos.find(m => primera(m.nombre) === primera(nombre)) };
+}
+
 // los cambios de dosis, del ultimo al primero, con lo que tomaba antes y despues
 export function cambiosDosis(m) {
   const cambios = m.cambios ?? [];
@@ -321,6 +330,7 @@ export function gruposNinos(residentes, fichas, citas, hoy = new Date()) {
   const grupo = detalleDe => residentes.map(r => ({ r, detalle: detalleDe(r, fichas.get(r.id)) })).filter(x => x.detalle != null);
   return {
     sinFicha: grupo((r, f) => (f ? null : '')),
+    preguntar: grupo((r, f) => (f && estadoAlergias(f) === 'falta' ? '' : null)),
     alergias: grupo((r, f) => todasLasAlergias(f).join(', ') || null),
     documentos: grupo((r, f) => [porRenovar(f?.certificado) && 'certificado', porRenovar(f?.conadis) && 'CONADIS'].filter(Boolean).join(' y ') || null),
     citas: grupo(r => {
@@ -328,6 +338,22 @@ export function gruposNinos(residentes, fichas, citas, hoy = new Date()) {
       return cita ? fechaCorta(cita.fecha).slice(0, 6) : null;
     }),
   };
+}
+
+// Inicio: lo que falta hacer, lo mas urgente primero
+export function porHacer(residentes, fichas, citas, hoy = new Date()) {
+  const deNino = new Map(fichas.map(f => [f.residenteId, f]));
+  const ninos = new Map(residentes.map(r => [r.id, r]));
+  const grupos = gruposNinos(residentes, deNino, citas, hoy);
+  const atrasadas = citas.filter(c => citaPasada(c, hoy) && ninos.has(c.residenteId)).sort(masProxima);
+  const documentos = residentes.flatMap(r => ['certificado', 'conadis'].map(cual => ({ tipo: 'documento', r, cual, vence: deNino.get(r.id)?.[cual]?.vence })))
+    .map(d => ({ ...d, vencido: estadoVence(d.vence, hoy)?.texto === 'Vencido', urge: ['Vencido', 'Por vencer'].includes(estadoVence(d.vence, hoy)?.texto) }))
+    .filter(d => d.urge).sort((a, b) => a.vence.localeCompare(b.vence));
+  return [
+    ...atrasadas.map(cita => ({ tipo: 'cita', cita, r: ninos.get(cita.residenteId) })),
+    ...documentos,
+    ...['preguntar', 'sinFicha'].filter(g => grupos[g].length).map(g => ({ tipo: g, ninos: grupos[g].map(x => x.r) })),
+  ];
 }
 
 // 'Vacunas: BCG, Influenza, Influenza' -> { titulo: 'Vacunas (3)', nombres: ['BCG', 'Influenza (2)'], ocultos: 0 }

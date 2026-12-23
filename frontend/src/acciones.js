@@ -576,6 +576,7 @@ function guardarVista() {
     sessionStorage.setItem(claveVista, JSON.stringify({
       usuarioId: usuario.id,
       seccion: estado.seccion,
+      inicioVista: estado.inicioVista,
       filtro: estado.filtro,
       busqueda: estado.busqueda,
       historialFiltros: estado.historialFiltros,
@@ -617,6 +618,7 @@ function leerVista() {
   if (!vista || !mismoId(vista.usuarioId, usuario.id)) return null;
 
   if (typeof vista.seccion === 'string') estado.seccion = vista.seccion;
+  if (['clinico', 'inventario'].includes(vista.inicioVista)) estado.inicioVista = vista.inicioVista;
   if (inventarios.some(i => i.categoria === vista.alertasArea)) estado.alertasArea = vista.alertasArea;
   if (typeof vista.filtro === 'string') estado.filtro = vista.filtro;
   if (typeof vista.busqueda === 'string') estado.busqueda = limpiarTexto(vista.busqueda).slice(0, largos.busqueda);
@@ -696,6 +698,7 @@ function entrar(cuenta) {
   guardarSesion(cuenta);
 
   estado.seccion = 'Inicio';
+  estado.inicioVista = 'clinico';
   estado.alertasArea = 'Todas';
   estado.alertasPrioridad = 'Alta';
   estado.filtro = 'Todos';

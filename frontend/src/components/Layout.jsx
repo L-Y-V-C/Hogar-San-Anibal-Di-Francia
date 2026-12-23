@@ -148,6 +148,8 @@ export function Layout() {
   const esClinica = seccion === 'Historial clínico';
   // con una ficha abierta no hay lista que buscar
   const enFicha = esClinica && estado.clinica.residenteId;
+  // en la pestaña de los niños no se registran productos
+  const inicioClinico = seccion === 'Inicio' && usuario.rol === 'Administrador' && estado.inicioVista === 'clinico';
   const masAbierto = estado.modal?.tipo === 'mas';
   // numero de la campanita: alertas urgentes
   const urgentes = calcularAlertas(estado).filter(a => a.prioridad === 'Alta').length;
@@ -196,12 +198,12 @@ export function Layout() {
       </div>
 
       <nav className={`menu-movil ${masAbierto ? 'encima' : ''}`} id="menu-movil" aria-label="Secciones"><MenuMovil seccion={seccion} urgentes={urgentes} masAbierto={masAbierto} /></nav>
-      {!sinVoz.includes(seccion) && (
+      {!inicioClinico && !sinVoz.includes(seccion) && (
         <button className="btn-flotante btn-flotante-voz" data-accion="dictar" aria-label="Registrar por voz" title="Registrar por voz" onClick={empezarDictado}>
           <IconoMicrofono />
         </button>
       )}
-      {!sinAgregar.includes(seccion) && (
+      {!inicioClinico && !sinAgregar.includes(seccion) && (
         <button className="btn-flotante" data-accion="agregar" aria-label="Agregar" onClick={agregar}>
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
         </button>

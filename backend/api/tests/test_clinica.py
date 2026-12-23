@@ -137,6 +137,12 @@ class RegistrosTests(PruebaAPI):
         self.assertEqual(meds[0]['dosis'], '2 mg')
         self.assertEqual([(c['dosis'], c['quien'], c['doctor']) for c in meds[0]['cambios']], [('1 mg', 'Dirección', 'Dra. Salas')])
 
+    def test_recetar_sin_dosis_no_borra_la_que_tenia(self):
+        self.visita(medicamentos=[{'nombre': 'Clonazepam', 'dosis': '1 mg', 'frecuencia': 'Noche'}], activar=True)
+        self.visita(medicamentos=[{'nombre': 'Clonazepam'}], activar=True)
+        m = self.couch.todos('medicamento')[0]
+        self.assertEqual((m['dosis'], m['frecuencia'], m['cambios']), ('1 mg', 'Noche', []))
+
     def test_sin_activar_solo_queda_en_la_consulta(self):
         self.visita(medicamentos=[{'nombre': 'Ibuprofeno'}])
         self.assertEqual(self.couch.todos('medicamento'), [])

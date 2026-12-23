@@ -9,6 +9,8 @@ import { minimosIniciales } from './logica/roperia.js';
 
 export const estado = {
   seccion: 'Inicio',
+  // pestaña del Inicio del administrador: 'clinico' o 'inventario'
+  inicioVista: 'clinico',
   grafico: { vista: 'Movimientos', periodo: 'Mes', categoria: 'Alimentos' },
   usuarios: { rol: 'Todos', estado: 'Todos', area: 'Todos', orden: 'acceso', invertido: false },
   // Alertas: 'Todas' o una categoria del inventario

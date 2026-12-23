@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cambiosDosis, edadDe, textoEdad, estadoAlergias, estadoVence, fechaCorta, fichaDesdeDoc, filtrarNinos, registrosDesdeDocs, historialSignos, citasPendientes, citaPasada, semanasDelMes, gruposNinos, listasFicha, textoFila, tiposEnfermedad, estadosEnfermedad, tipoDe, resumenEnfermedad, juntarFamiliares, fechaVisita, internado, marcarClase, textoClases, titulosAtencion, duracion, leerCantidad, minutosDe, textoCantidad, textoDuracion, conBarras, isoDeTexto, textoHora, partesHora, horaDe, partirCambio, textoDeIso, porMes, buscarVisitas, filtrarCambios } from '../src/logica/clinica.js';
+import { cambiosDosis, edadDe, textoEdad, estadoAlergias, estadoVence, fechaCorta, fichaDesdeDoc, filtrarNinos, registrosDesdeDocs, historialSignos, citasPendientes, citaPasada, semanasDelMes, gruposNinos, listasFicha, textoFila, tiposEnfermedad, estadosEnfermedad, tipoDe, resumenEnfermedad, juntarFamiliares, fechaVisita, internado, marcarClase, textoClases, titulosAtencion, duracion, leerCantidad, minutosDe, textoCantidad, textoDuracion, conBarras, isoDeTexto, textoHora, partesHora, horaDe, partirCambio, textoDeIso, porMes, buscarVisitas, filtrarCambios, porHacer, yaLoToma } from '../src/logica/clinica.js';
 import { reglas } from '../src/validacion.js';
 import { columnasNinos, filasFicha, filasNinos, nombreArchivoClinico } from '../src/logica/exportarClinica.js';
 
@@ -212,4 +212,27 @@ test('excel: datos generales, sangre, diagnosticos y la medicacion que toma ahor
   assert.equal(lista[1][0].value, '1 niño al 22 dic 2026');
   assert.ok(lista.slice(3).every(f => f.length === columnasNinos.length));
   assert.equal(nombreArchivoClinico(r, hoy), 'mateo-quispe_2026-12-22.xlsx');
+});
+
+test('inicio: lo que falta hacer, lo mas urgente primero', () => {
+  const ninos = ['1', '2', '3'].map(id => ({ id, nombre: id }));
+  const fichas = [
+    fichaDesdeDoc({ residente_id: '1', sinAlergias: true, certificado: { vence: '2027-01-16' }, conadis: { vence: '2026-12-12' } }),
+    fichaDesdeDoc({ residente_id: '2', conadis: { vence: '2030-01-01' } }),
+  ];
+  const cita = (id, residenteId, fecha, estado = 'pendiente') => ({ id, residenteId, fecha, estado });
+  const citas = [cita('a', '2', '2026-12-21'), cita('b', '2', '2026-12-22'), cita('c', '1', '2026-12-01', 'atendida'), cita('d', 'x', '2026-12-01')];
+  const lista = porHacer(ninos, fichas, citas, hoy);
+  assert.deepEqual(lista.map(t => [t.tipo, t.cita?.id ?? t.cual ?? t.ninos.map(r => r.id).join()]), [['cita', 'a'], ['documento', 'conadis'], ['documento', 'certificado'], ['preguntar', '2'], ['sinFicha', '3']]);
+  assert.deepEqual(lista.filter(t => t.vencido).map(t => t.cual), ['conadis']);
+  assert.deepEqual(porHacer([], [], [], hoy), []);
+});
+
+test('al recetar avisa si ya lo toma o si toma uno parecido', () => {
+  const activos = [{ nombre: 'Clonazepam 2 mg' }, { nombre: 'Ácido valproico' }];
+  assert.equal(yaLoToma(activos, ' clonazepam 2 MG ').igual, activos[0]);
+  assert.deepEqual(yaLoToma(activos, 'Clonazepam'), { parecido: activos[0] });
+  assert.deepEqual(yaLoToma(activos, 'acido valproico'), { parecido: activos[1] });
+  assert.deepEqual(yaLoToma(activos, 'Paracetamol'), { parecido: undefined });
+  assert.deepEqual(yaLoToma(activos, ''), {});
 });

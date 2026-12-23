@@ -527,6 +527,8 @@ def _activar(visita, residente_id, visita_id, quien):
     for receta in visita['medicamentos']:
         actual = activos.get(receta['nombre'].lower())
         if actual:
+            # lo que se dejo en blanco queda como estaba
+            receta = {**receta, **{c: receta.get(c) or actual.get(c, '') for c in ('dosis', 'frecuencia')}}
             nuevo = {**_limpio(actual), **receta, 'cambios': _con_cambio(actual, receta, visita['fecha'], quien, visita['doctor']),
                      'actualizado': _ahora().isoformat(), 'actualizadoPor': quien}
             guardado, status = update_document(actual['_id'], nuevo, actual['_rev'], 'medicamento')
