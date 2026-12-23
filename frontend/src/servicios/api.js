@@ -248,6 +248,12 @@ export const getCitasAPI = async () => {
   return response.data;
 };
 
+// los medicamentos de todos: para el Excel
+export const getMedicamentosAPI = async () => {
+  const response = await api.get('clinica/medicamentos/');
+  return response.data;
+};
+
 // consultas, signos, medicamentos y episodios de un niño
 export const getNinoClinicoAPI = async (residenteId) => {
   const response = await api.get(`clinica/ninos/${encodeURIComponent(residenteId)}/`);

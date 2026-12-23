@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cambiosDosis, edadDe, textoEdad, estadoAlergias, estadoVence, fechaCorta, fichaDesdeDoc, filtrarNinos, registrosDesdeDocs, historialSignos, citasPendientes, citaPasada, semanasDelMes, gruposNinos, listasFicha, textoFila, tiposEnfermedad, estadosEnfermedad, tipoDe, resumenEnfermedad, juntarFamiliares, fechaVisita, internado, marcarClase, textoClases, titulosAtencion, duracion, leerCantidad, minutosDe, textoCantidad, textoDuracion, conBarras, isoDeTexto, textoHora, partesHora, horaDe, partirCambio, textoDeIso, porMes, buscarVisitas, filtrarCambios } from '../src/logica/clinica.js';
 import { reglas } from '../src/validacion.js';
+import { columnasNinos, filasFicha, filasNinos, nombreArchivoClinico } from '../src/logica/exportarClinica.js';
 
 const hoy = new Date(2026, 11, 22);
 
@@ -192,4 +193,23 @@ test('una misma ida puede ser emergencia, operacion y hospitalizacion', () => {
   assert.deepEqual(marcarClase(clases, 'Consulta'), ['Consulta']);
   assert.equal(internado({ clases }), true);
   assert.equal(internado({ clases, salida: '2026-12-22' }), false);
+});
+
+test('excel: datos generales, sangre, diagnosticos y la medicacion que toma ahora', () => {
+  const r = { nombre: 'Mateo', apellidos: 'Quispe', casa: 'Angelitos' };
+  const ficha = { sangre: 'O+', alergias: ['Penicilina'], otrasAlergias: [], enfermedades: [{ nombre: 'Epilepsia', estado: 'La tiene ahora' }, { nombre: 'Varicela', estado: 'Ya se curó' }] };
+  const medicamentos = [{ nombre: 'Clonazepam', dosis: '1/4', frecuencia: 'Noche', desde: '2026-12-16' }, { nombre: 'Fenobarbital', desde: '2025-01-01', hasta: '2026-01-01' }];
+  const filas = filasFicha(r, ficha, medicamentos, hoy);
+  const escrito = JSON.stringify(filas);
+  for (const t of ['Quispe', 'O+', 'Penicilina', 'Epilepsia', 'Varicela', 'Clonazepam']) assert.ok(escrito.includes(t), t);
+  assert.ok(!escrito.includes('Fenobarbital'));
+  assert.ok(filas.every(f => f.length === 0 || f.length === 4));
+  const deLista = nombre => columnasNinos.find(c => c.titulo === nombre).cell({ r, ficha, medicamentos }).value;
+  assert.equal(deLista('Los que tiene'), 'Epilepsia');
+  assert.equal(deLista('Medicamento, dosis y cada cuánto'), 'Clonazepam: 1/4 · Noche');
+  assert.equal(columnasNinos[7].cell({ r, ficha: undefined, medicamentos: [] }).value, 'Falta preguntar');
+  const lista = filasNinos([{ r, ficha, medicamentos }], hoy);
+  assert.equal(lista[1][0].value, '1 niño al 22 dic 2026');
+  assert.ok(lista.slice(3).every(f => f.length === columnasNinos.length));
+  assert.equal(nombreArchivoClinico(r, hoy), 'mateo-quispe_2026-12-22.xlsx');
 });

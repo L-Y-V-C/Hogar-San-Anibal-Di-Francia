@@ -1,10 +1,11 @@
 // acciones del historial clínico y de la agenda médica
 import { useEffect } from 'react';
-import { getFichasAPI, getNinoClinicoAPI, guardarFichaAPI, guardarRegistroAPI, borrarRegistroAPI, getCitasAPI } from './servicios/api.js';
+import { getFichasAPI, getNinoClinicoAPI, guardarFichaAPI, guardarRegistroAPI, borrarRegistroAPI, getCitasAPI, getMedicamentosAPI } from './servicios/api.js';
 import { estado, refrescar } from './estado.js';
 import { abrirModal, esAdmin, falla, Invalido, leer, motivoDelServidor, mostrarToast, permitido } from './acciones.js';
 import { numero, reglas } from './validacion.js';
 import { clasesAtencion, clasesEpisodio, conInternado, estadosCita, estadosEnfermedad, fichaDesdeDoc, listasFicha, minutosDe, registroDesdeDoc, registrosDesdeDocs, sexos, signosVitales, tiposEnfermedad, tiposSangre } from './logica/clinica.js';
+import { descargarFicha, descargarNinos } from './logica/exportarClinica.js';
 
 // residenteId: null vuelve a la lista
 export function verFicha(residenteId) {
@@ -27,6 +28,24 @@ export async function cargarRegistros(residenteId = estado.clinica.residenteId) 
   estado.clinica.fallo = !registros;
   refrescar();
 }
+
+async function descargar(crear) {
+  try {
+    await crear();
+    mostrarToast('Excel descargado');
+  } catch (err) {
+    console.error('No se pudo crear el Excel:', err);
+    mostrarToast('No se pudo descargar: vuelve a intentarlo');
+  }
+}
+
+export const descargarExcelFicha = r => descargar(() => descargarFicha(r, fichaDe(r.id), estado.clinica.registros.medicamentos));
+
+// ninos: los que se ven con los filtros
+export const descargarExcelNinos = ninos => descargar(async () => {
+  const todos = (await getMedicamentosAPI()).map(registroDesdeDoc);
+  await descargarNinos(ninos.map(r => ({ r, ficha: fichaDe(r.id), medicamentos: todos.filter(m => m.residenteId === r.id) })));
+});
 
 // trae lo que cambiaron otras personas, sin avisos si falla
 async function ponerAlDia() {

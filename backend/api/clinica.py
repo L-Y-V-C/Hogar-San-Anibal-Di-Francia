@@ -570,6 +570,15 @@ class CitasView(APIView):
         return Response([] if status == 404 else data, status=200 if status == 404 else status)
 
 
+class MedicamentosView(APIView):
+    """Los medicamentos de todos los niños, para el Excel."""
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        data, status = get_documents_by_type('medicamento')
+        return Response([] if status == 404 else data, status=200 if status == 404 else status)
+
+
 def _guardado(data, status, doc, extra=None, codigo=200):
     if status == 409:
         return Response({'error': 'Otra persona cambió este registro: recarga la página para ver lo último'}, status=409)

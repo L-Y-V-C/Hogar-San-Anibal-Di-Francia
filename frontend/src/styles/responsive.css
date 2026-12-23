@@ -129,6 +129,13 @@
     white-space: nowrap;
   }
 
+  /* si solo hay un boton, va al lado del titulo */
+  .encabezado:has(> .encabezado-derecha > .btn-descargar:only-child) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
   .encabezado-derecha .btn-descargar {
     flex-shrink: 0;
     justify-content: center;

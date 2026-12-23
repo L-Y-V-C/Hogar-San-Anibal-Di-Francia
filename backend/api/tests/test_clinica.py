@@ -157,6 +157,12 @@ class RegistrosTests(PruebaAPI):
         self.assertEqual((r.status_code, r.data['hasta'], len(r.data['cambios'])), (200, self.hoy, 1))
         self.assertEqual(self.cambiar(r.data, 'medicamento', dosis='3 mg', cambio=cambio).status_code, 400)  # ya no lo toma
 
+    def test_medicamentos_de_todos_solo_administradores(self):
+        self.crear('medicamento', nombre='Clonazepam', desde=self.hoy)
+        self.assertEqual([m['nombre'] for m in self.client.get('/api/clinica/medicamentos/').data], ['Clonazepam'])
+        self.entrar_como(self.usuario)
+        self.assertEqual(self.client.get('/api/clinica/medicamentos/').status_code, 403)
+
     def test_no_pisa_y_borra(self):
         v = self.visita().data
         self.assertEqual(self.cambiar(v, 'visita', motivo='Otro').status_code, 200)

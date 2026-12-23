@@ -1,6 +1,6 @@
 import { fechaDe, cambioDe, nombreCategoria, textoPara, textoDestino, mediosPago } from './comunes.js';
 
-const negrita = texto => ({ value: texto, fontWeight: 'bold' });
+export const negrita = texto => ({ value: texto, fontWeight: 'bold' });
 
 // Excel guarda el texto como texto, pero si alguien edita la celda o lo pasa a CSV,
 // algo como =HIPERVINCULO(...) se volveria formula. Con ' delante queda como texto.
@@ -8,7 +8,7 @@ const negrita = texto => ({ value: texto, fontWeight: 'bold' });
 function pareceFormula(valor) {
   return /^[=@\t\r]/.test(valor) || (/^[+-]/.test(valor) && !/^[+\-\d\s()]+$/.test(valor));
 }
-const texto = valor => ({ value: pareceFormula(valor) ? "'" + valor : valor });
+export const texto = valor => ({ value: pareceFormula(valor) ? "'" + valor : valor });
 const soles = valor => (valor != null && valor !== '' ? { value: Number(valor), type: Number, format: '"S/" #,##0.00' } : { value: null });
 const comprobante = f => [{ boleta: 'Boleta', factura: 'Factura' }[f.comprobanteTipo], f.comprobanteNumero].filter(Boolean).join(' ');
 
@@ -44,7 +44,7 @@ const columnasHistorial = [
 ];
 
 // 'Leche Evaporada Gloria' -> 'leche-evaporada-gloria'
-function paraArchivo(texto) {
+export function paraArchivo(texto) {
   return texto.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 

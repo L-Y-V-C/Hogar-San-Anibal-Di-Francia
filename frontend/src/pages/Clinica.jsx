@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useEstado } from '../estado.js';
 import { cambiar, cargarDatosDesdeDB } from '../acciones.js';
-import { abrirClinico, cargarRegistros, fichaDe, useAlDia, verFicha } from '../accionesClinica.js';
+import { abrirClinico, cargarRegistros, descargarExcelFicha, descargarExcelNinos, fichaDe, useAlDia, verFicha } from '../accionesClinica.js';
 import {
   citasPendientes, estadoAlergias, estadoVence, fechaCorta, filtrarNinos, gruposNinos, historialSignos, isoDe, listasFicha, textoEdad, textoHora, todasLasAlergias,
 } from '../logica/clinica.js';
@@ -12,6 +12,7 @@ import { tamanosTabla } from '../logica/paginas.js';
 import { IconoAgenda, IconoSigno } from '../assets/iconos.jsx';
 import { Encabezado, Paginacion, usePaginacion } from '../components/Comunes.jsx';
 import { Clase, Fecha, FilaEpisodio, FilaMedicamento, TarjetaConsulta } from '../components/Clinica.jsx';
+import { BotonExcel } from './Historial.jsx';
 import { filasDe, ListaCorta, ListaPorPaginas } from '../components/ListaFicha.jsx';
 
 const SinDato = ({ children = 'Sin registrar' }) => <span className="sin-dato">{children}</span>;
@@ -62,7 +63,7 @@ function Lista({ estado }) {
 
   return (
     <>
-      <Encabezado titulo="Historial clínico" contador={estado.residentes.length} />
+      <Encabezado titulo="Historial clínico" contador={estado.residentes.length} extra={<BotonExcel hay={lista.length > 0} titulo="Descargar en Excel los niños que se ven" accion="descargar-ninos" descargar={() => descargarExcelNinos(lista)} />} />
       <Resumen grupos={grupos} elegido={grupo} sinCitas={!estado.citas} />
       <div className="tabla">
         <div className="tabla-header barra-tabla tallas-barra">
@@ -142,7 +143,7 @@ function BarraAlBajar(datos) {
   return (
     <>
       <div className="barra-al-bajar">{!seVe && <Barra {...datos} />}</div>
-      <div className="expediente-arriba"><Volver /><NuevaAtencion r={datos.r} /></div>
+      <div className="expediente-arriba"><Volver /><BotonExcel hay={datos.listo} titulo="Descargar su ficha en Excel" accion="descargar-ficha" descargar={() => descargarExcelFicha(datos.r)} /><NuevaAtencion r={datos.r} /></div>
     </>
   );
 }
@@ -378,7 +379,7 @@ function Expediente({ r, estado }) {
   return (
     <div className="expediente-marco" ref={marco}>
       {/* en el celular, solo Datos muestra el nombre: en las otras partes la barra va siempre */}
-      {columnas > 1 || parte === 'Datos' ? <BarraAlBajar key={columnas} r={r} ficha={ficha} /> : <Barra r={r} ficha={ficha} />}
+      {columnas > 1 || parte === 'Datos' ? <BarraAlBajar key={columnas} r={r} ficha={ficha} listo={!!registros} /> : <Barra r={r} ficha={ficha} />}
       {columnas === 1 && (
         <div className="partes-celular" role="group" aria-label="Qué ver">
           {partesCelular.map(([p]) => <button key={p} type="button" className={p === parte ? 'activo' : ''} aria-pressed={p === parte} onClick={e => { setParte(p); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'center' }); }}>{p}</button>)}
