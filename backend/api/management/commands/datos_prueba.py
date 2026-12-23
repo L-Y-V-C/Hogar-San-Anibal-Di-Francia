@@ -354,7 +354,7 @@ REGISTROS = [
                                          {'nombre': 'Clonazepam 2 mg', 'dosis': '1/4 de tableta', 'frecuencia': 'En la noche'}], 'activar': True,
                         'estudios': 'Electroencefalograma', 'proxima': {'fecha': 24, 'hora': '09:00', 'doctor': 'Dra. Salas', 'especialidad': 'Neurología', 'motivo': 'Resultado del electroencefalograma'}}),
     (_MATEO, 'signos', {'fecha': -1, 'hora': '08:00', 'signos': {'temperatura': 36.8, 'cardiaca': 90, 'saturacion': 97}}),
-    (_MATEO, 'episodio', {'fecha': -20, 'hora': '15:20', 'clase': 'Convulsión', 'minutos': 2, 'descripcion': 'Durante la siesta.', 'accion': 'Se le puso de costado.'}),
+    (_MATEO, 'episodio', {'fecha': -20, 'hora': '15:20', 'clase': 'Convulsión', 'minutos': 2, 'testigo': 'Hna. Rosa', 'descripcion': 'Durante la siesta.', 'accion': 'Se le puso de costado.'}),
     (_MATEO, 'episodio', {'fecha': -8, 'hora': '21:10', 'clase': 'Espasmo', 'minutos': 0.5, 'descripcion': 'En los brazos.'}),
     (_THIAGO, 'visita', {'fecha': -15, 'doctor': 'Dr. Rivas', 'especialidad': 'Pediatría', 'motivo': 'Control mensual', 'signos': {'talla': 150, 'peso': 48.2, 'temperatura': 36.4}}),
     (_THIAGO, 'cita', {'fecha': 3, 'hora': '11:00', 'doctor': 'Dr. Rivas', 'especialidad': 'Pediatría', 'motivo': 'Control mensual'}),
@@ -373,7 +373,7 @@ REGISTROS = [
         ('Clonazepam 2 mg', '1/2 tableta', 'En la noche', -120, None, ''), ('Salbutamol inhalador', '2 inhalaciones', 'Solo si le falta el aire', -420, None, ''),
         ('Omeprazol 20 mg', '1 cápsula', 'En ayunas', -90, None, ''), ('Risperidona 1 mg', '1/2 tableta', 'Cada 12 horas', -60, None, ''),
         ('Calcio con vitamina D', '1 tableta', 'Una vez al día', -194, None, ''), ('Fenobarbital 100 mg', '1 tableta', 'En la noche', -900, -300, 'Le daba mucho sueño'))],
-    *[(_HUGO, 'episodio', {'fecha': dia, 'hora': hora, 'clase': clase, 'minutos': minutos, 'descripcion': que, 'accion': hizo}) for dia, hora, clase, minutos, que, hizo in (
+    *[(_HUGO, 'episodio', {'fecha': dia, 'hora': hora, 'clase': clase, 'minutos': minutos, 'testigo': 'Hno. Luis', 'descripcion': que, 'accion': hizo}) for dia, hora, clase, minutos, que, hizo in (
         (-2, '06:40', 'Convulsión', 1.5, 'Al despertar. Se le fueron los ojos y se sacudió todo el cuerpo.', 'Se le puso de costado.'), (-5, '14:10', 'Ausencia', 0.25, 'Se quedó mirando fijo en clase.', ''),
         (-9, '20:30', 'Espasmo', 0.5, 'En el brazo derecho.', ''), (-18, '21:50', 'Convulsión', 7, 'Tenía fiebre.', 'Se le llevó a emergencia.'), (-24, '11:00', 'Espasmo', 1, 'En las piernas, después de terapia.', ''),
         (-38, '05:20', 'Convulsión', 2, 'Durmiendo.', 'Se le puso de costado.'), (-55, '16:45', 'Ausencia', 0.5, 'Durante la comida.', ''))],

@@ -390,6 +390,10 @@ export const reglas = {
     const hoy = new Date().getFullYear();
     return /^\d{4}$/.test(valor) && valor >= 1900 && valor <= hoy ? { ok: true, valor } : { ok: false, error: 'Elige el año.' };
   },
+  motivoOpcional: linea({ max: 120, que: 'el detalle' }),
+  hospital: linea({ min: 2, max: 60, que: 'el hospital' }),
+  especialidadPedida: linea({ min: 2, max: 60, que: 'la especialidad' }),
+  testigo: linea({ max: 60, que: 'quién lo vio' }),
   acompanante: linea({ max: 60, que: 'quién lo llevó' }),
   medicamento: linea({ max: 80, que: 'el nombre del medicamento', opcional: false }),
   dosis: linea({ max: 60, que: 'la dosis' }),

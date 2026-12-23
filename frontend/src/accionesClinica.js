@@ -1,10 +1,12 @@
 // acciones del historial clínico y de la agenda médica
 import { useEffect, useState } from 'react';
-import { getFichasAPI, getNinoClinicoAPI, guardarFichaAPI, guardarRegistroAPI, borrarRegistroAPI, getCitasAPI, getMedicamentosAPI } from './servicios/api.js';
+import { getFichasAPI, getNinoClinicoAPI, guardarFichaAPI, guardarRegistroAPI, borrarRegistroAPI, getCitasAPI, getMedicamentosAPI, corregirResidenteAPI } from './servicios/api.js';
 import { estado, refrescar } from './estado.js';
-import { abrirModal, esAdmin, falla, Invalido, leer, motivoDelServidor, mostrarToast, permitido } from './acciones.js';
+import { abrirModal, guardarResidente, falla, Invalido, leer, motivoDelServidor, mostrarToast, permitido, veClinico } from './acciones.js';
 import { numero, reglas } from './validacion.js';
-import { clasesAtencion, clasesEpisodio, conInternado, estadosCita, estadosEnfermedad, fichaDesdeDoc, listasFicha, minutosDe, registroDesdeDoc, registrosDesdeDocs, sexos, signosVitales, tiposEnfermedad, tiposSangre } from './logica/clinica.js';
+import { clasesAtencion, clasesEpisodio, clasesHoja, conInternado, estadosCita, estadosEnfermedad, fichaDesdeDoc, listasFicha, minutosDe, registroDesdeDoc, registrosDesdeDocs, sexos, signosVitales, tiposEnfermedad, tiposSangre } from './logica/clinica.js';
+import { formatoNombre } from './logica/comunes.js';
+import { apellidosPropios, casasSugeridas, ordenResidentes, residenteDesdeDoc } from './logica/roperia.js';
 import { descargarFicha, descargarNinos } from './logica/exportarClinica.js';
 
 // residenteId: null vuelve a la lista
@@ -49,12 +51,12 @@ export const descargarExcelNinos = ninos => descargar(async () => {
 
 // trae lo que cambiaron otras personas, sin avisos si falla
 async function ponerAlDia() {
-  if (estado.modal || document.visibilityState !== 'visible' || !esAdmin()) return;
+  if (estado.modal || document.visibilityState !== 'visible' || !veClinico()) return;
   const { fichas, citas, clinica } = estado;
   const { residenteId, registros } = clinica;
   const [f, c, r] = await Promise.allSettled([getFichasAPI(), getCitasAPI(), residenteId && getNinoClinicoAPI(residenteId)]);
   // si mientras tanto se abrio una ventana o se guardo algo, esto ya es viejo
-  if (estado.modal || !esAdmin() || estado.fichas !== fichas || estado.citas !== citas || estado.clinica !== clinica) return;
+  if (estado.modal || !veClinico() || estado.fichas !== fichas || estado.citas !== citas || estado.clinica !== clinica) return;
   if (f.value) estado.fichas = f.value.map(fichaDesdeDoc);
   if (c.value) estado.citas = c.value.map(registroDesdeDoc);
   if (r.value && clinica.residenteId === residenteId && clinica.registros === registros) Object.assign(clinica, { registros: registrosDesdeDocs(r.value), fallo: false });
@@ -90,7 +92,13 @@ export function useMedicamentosActivos(residenteId) {
 
 // abre una ventana del historial; registro: el que se va a cambiar
 export function abrirClinico(tipo, datos = {}) {
-  if (esAdmin()) abrirModal({ tipo, clinico: true, volver: null, ...datos });
+  if (veClinico()) abrirModal({ tipo, clinico: true, volver: null, ...datos });
+}
+
+// niño nuevo desde el historial: solo nombre y grupo (las tallas se llenan despues en Ropería) y se abre su ficha
+export async function agregarNino(modal, v) {
+  const nuevo = await guardarResidente(modal, v);
+  if (nuevo) verFicha(nuevo.id);
 }
 
 export const fichaDe = residenteId => estado.fichas?.find(f => f.residenteId === residenteId) ?? null;
@@ -128,7 +136,6 @@ const leerParte = {
   },
   ...Object.fromEntries(Object.keys(listasFicha).map(clave => [clave, v => ({ [clave]: leerFilas(v, clave) })])),
   familiares: v => ({ familiares: leerFamiliares(v) }),
-  notas: v => ({ notas: leer(v, 'notas', reglas.textoClinico) }),
 };
 
 // filas: los numeros de las que se ven, '0,2'. Las que se dejaron en blanco no cuentan
@@ -154,8 +161,57 @@ function leerFamiliares(v) {
   return filas;
 }
 
-export async function guardarFicha(modal, v) {
-  await enviarFicha(modal, leerParte[modal.parte](v), 'Ficha guardada');
+// el nombre y el grupo son los mismos que en Tallas: se corrigen en los dos lados
+async function corregirNombre(residenteId, v) {
+  const r = estado.residentes.find(x => x.id === residenteId);
+  const datos = { nombre: formatoNombre(leer(v, 'nombre', reglas.nombreResidente)), apellidos: apellidosPropios(leer(v, 'apellidos', reglas.apellidosResidente)), casa: v.casa };
+  if (!permitido(datos.casa, [...casasSugeridas, r.casa])) falla('Elige el grupo.', 'casa');
+  if (Object.keys(datos).every(c => datos[c] === r[c])) return;
+  const guardado = residenteDesdeDoc(await enviar(() => corregirResidenteAPI(residenteId, datos)));
+  estado.residentes = [...estado.residentes.filter(x => x.id !== residenteId), guardado].sort(ordenResidentes);
+}
+
+// la referencia tambien se llena en sus datos: cambia la ultima, o crea la primera. null: no hay nada que guardar
+const ultimaReferencia = () => estado.clinica.registros?.referencias[0];
+const cambioFotos = fotos => fotos.nuevas.length + fotos.quitar.length > 0;
+function referenciaDeDatos(v, fotos) {
+  const campos = ['especialidad', 'lugar', 'fecha'];
+  const antes = ultimaReferencia();
+  if (!('especialidad' in v) || (!cambioFotos(fotos) && campos.every(c => (v[c] ?? '').trim() === (antes?.[c] ?? '')))) return null;
+  return leerReferencia(v, fotos);
+}
+
+// la foto del DNI: si se quitaron todas, se borra
+async function guardarDni(residenteId, { quitar }, archivos) {
+  const antes = estado.clinica.registros.fotosDni[0];
+  if (antes && !archivos.length && quitar.length === antes.paginas.length) return enviar(() => borrarRegistroAPI('hoja', antes.id, antes._rev));
+  const datos = { clase: 'DNI', anio: antes?.anio ?? '', detalle: antes?.detalle ?? '', quitar: quitar.join(), residente_id: residenteId, _rev: antes?._rev };
+  return enviar(() => guardarRegistroAPI('hoja', datos, antes?.id, archivos));
+}
+
+// fotos: { dni, referencia }; alSubir: las quita del formulario, para que al reintentar no se suban otra vez
+export async function guardarFicha(modal, v, fotos, alSubir) {
+  const cambios = leerParte[modal.parte](v);
+  if (modal.parte === 'datos') {
+    // todo se revisa antes de guardar algo
+    const { residenteId } = modal;
+    const referencia = referenciaDeDatos(v, fotos.referencia);
+    const [delDni, deReferencia] = [await archivosDe(fotos.dni), await archivosDe(fotos.referencia)];
+    await corregirNombre(residenteId, v);
+    if (cambioFotos(fotos.dni)) {
+      await guardarDni(residenteId, fotos.dni, delDni);
+      await cargarRegistros();
+      alSubir('dni');
+    }
+    if (referencia) {
+      const antes = ultimaReferencia();
+      const { especialidad, lugar, fecha } = referencia;
+      await enviar(() => guardarRegistroAPI('referencia', { especialidad, lugar, fecha, quitar: fotos.referencia.quitar.join(), residente_id: residenteId, _rev: antes?._rev }, antes?.id, deReferencia));
+      await cargarRegistros();
+      alSubir('referencia');
+    }
+  }
+  await enviarFicha(modal, cambios, 'Ficha guardada');
 }
 
 function leerEnfermedad(v) {
@@ -220,19 +276,21 @@ function leerClase(v) {
   return v.clase;
 }
 
-export function leerVisita(v, filas) {
+export function leerVisita(v, filas, fotos, fotosReceta) {
   const clases = v.clases.split(',').filter(Boolean);
   if (!clases.length) falla('Marca qué fue.', 'motivo');
   const esConsulta = clases[0] === 'Consulta';
   const soloAnio = v['solo-anio'] === 'on';
   const datos = {
+    fotos,
+    fotosReceta,
     clases,
     soloAnio,
     ...(soloAnio ? { fecha: `${leer(v, 'anio', reglas.anio)}-01-01`, hora: '' } : leerCuando(v)),
     salida: conInternado(clases) && v.salida ? leer(v, 'salida', reglas.fechaPasada) : '',
     lugar: leer(v, 'lugar', reglas.lugarAtencion),
     acompanante: leer(v, 'acompanante', reglas.acompanante),
-    doctor: leer(v, 'doctor', esConsulta ? reglas.doctor : reglas.doctorOpcional),
+    doctor: leer(v, 'doctor', esConsulta && !soloAnio ? reglas.doctor : reglas.doctorOpcional),
     especialidad: leer(v, 'especialidad', reglas.especialidad),
     motivo: leer(v, 'motivo', reglas.motivo),
     signos: leerSignos(v),
@@ -289,7 +347,7 @@ export function leerEpisodio(v) {
   if (minutos > 1440) falla('Puede durar hasta 24 horas.', 'minutos');
   return {
     ...leerCuando(v), clase: v.clase,
-    minutos,
+    minutos, testigo: leer(v, 'testigo', reglas.testigo),
     descripcion: leer(v, 'descripcion', reglas.textoClinico), accion: leer(v, 'accion', reglas.textoClinico),
   };
 }
@@ -304,16 +362,73 @@ export function leerCita(v) {
   };
 }
 
-const avisos = { visita: 'Atención guardada', signos: 'Signos vitales guardados', medicamento: 'Medicamento guardado', episodio: 'Episodio guardado', cita: 'Cita guardada' };
+const avisos = { visita: 'Atención guardada', signos: 'Signos vitales guardados', medicamento: 'Medicamento guardado', episodio: 'Episodio guardado', cita: 'Cita guardada', hoja: 'Hoja guardada', referencia: 'Hoja de referencia guardada' };
+
+async function archivosDe(fotos) {
+  const archivos = [];
+  for (const f of fotos?.nuevas ?? []) archivos.push(await aligerar(f.archivo));
+  return archivos;
+}
 
 // modal.registro: el que se cambia (o nada si es nuevo)
 export async function guardarRegistro(tipo, modal, datos) {
   const { registro } = modal;
-  const { residenteId = modal.residenteId, ...campos } = datos;
-  const res = await enviar(() => guardarRegistroAPI(tipo, { ...campos, residente_id: residenteId, _rev: registro?._rev, cita_id: modal.citaId }, registro?.id));
+  const { residenteId = modal.residenteId, fotos, fotosReceta, ...campos } = datos;
+  const [archivos, recetas] = [await archivosDe(fotos), await archivosDe(fotosReceta)];
+  const quitar = [...(fotos?.quitar ?? []), ...(fotosReceta?.quitar ?? [])];
+  if (quitar.length) campos.quitar = quitar.join();
+  const res = await enviar(() => guardarRegistroAPI(tipo, { ...campos, residente_id: residenteId, _rev: registro?._rev, cita_id: modal.citaId }, registro?.id, archivos, recetas));
   estado.modal = null;
   mostrarToast(res.faltan?.length ? `Atención guardada, pero no se pudo guardar: ${res.faltan.join(', ')}` : avisos[tipo]);
   await actualizar(tipo, res);
+}
+
+// ---------- hojas antiguas ----------
+// fotos: { nuevas, quitar } de CampoFotos
+export function leerHoja(v, registro, fotos) {
+  if (!permitido(v.clase, [...clasesHoja, 'DNI'])) falla('Elige qué es.', 'clase');
+  if (!fotos.nuevas.length && fotos.quitar.length === (registro?.paginas.length ?? 0)) falla('Elige la foto o el PDF.', 'archivos');
+  return { clase: v.clase, anio: v.anio ?? '', detalle: leer(v, 'detalle', reglas.motivoOpcional), fotos };
+}
+
+export const leerReferencia = (v, fotos) => ({
+  fotos,
+  especialidad: leer(v, 'especialidad', reglas.especialidadPedida), lugar: leer(v, 'lugar', reglas.hospital), fecha: leerCuando(v).fecha,
+});
+
+const pesoMaximo = 10 * 1024 * 1024;
+const pesoLigero = 4 * 1024 * 1024;
+const ladoMaximo = 2000;
+
+// la foto del celular (o un PDF escaneado) pesa mucho: se achica sin que deje de leerse
+async function aligerar(archivo) {
+  if (archivo.type === 'application/pdf') {
+    if (archivo.size <= pesoLigero) return archivo;
+    let ligero = null;
+    try {
+      const { aligerarPdf } = await import('./logica/pdf.js');
+      ligero = await aligerarPdf(archivo);
+    } catch (err) {
+      console.error('No se pudo aligerar el PDF:', err);
+    }
+    const mejor = ligero && ligero.size < archivo.size ? ligero : archivo;
+    if (mejor.size > pesoMaximo) throw new Invalido(`${archivo.name} pesa demasiado: divídelo en partes o tómale fotos a las hojas.`);
+    return mejor;
+  }
+  let imagen;
+  try {
+    imagen = await createImageBitmap(archivo);
+  } catch {
+    throw new Invalido(`No se pudo abrir ${archivo.name}: usa una foto JPG o PNG, o un PDF.`);
+  }
+  const escala = Math.min(1, ladoMaximo / Math.max(imagen.width, imagen.height));
+  const lienzo = Object.assign(document.createElement('canvas'), { width: Math.round(imagen.width * escala), height: Math.round(imagen.height * escala) });
+  const dibujo = lienzo.getContext('2d');
+  dibujo.fillStyle = '#fff';
+  dibujo.fillRect(0, 0, lienzo.width, lienzo.height);
+  dibujo.drawImage(imagen, 0, 0, lienzo.width, lienzo.height);
+  imagen.close();
+  return new Promise((listo, mal) => lienzo.toBlob(b => (b ? listo(b) : mal(new Invalido(`No se pudo abrir ${archivo.name}.`))), 'image/jpeg', 0.8));
 }
 
 export async function borrarRegistro(tipo, registro) {

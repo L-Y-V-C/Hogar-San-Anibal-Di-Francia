@@ -12,6 +12,8 @@ function politicaSeguridad(origenApi, desarrollo) {
     'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
     'font-src': ["'self'", 'https://fonts.gstatic.com'],
     'img-src': ["'self'", 'data:', 'blob:'],
+    // el PDF de una hoja antigua
+    'frame-src': ['blob:'],
     'media-src': ["'self'", 'blob:'],
     'worker-src': ["'self'", 'blob:'],
     'object-src': ["'none'"],

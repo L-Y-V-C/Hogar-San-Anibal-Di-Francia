@@ -1,13 +1,13 @@
-// listas de la ficha: enfermedades, operaciones, terapias, vacunas y familiares
+// listas de la ficha: enfermedades, consultas, operaciones, analisis, terapias, vacunas y familiares
 import { useLayoutEffect, useRef, useState } from 'react';
 import { estado } from '../estado.js';
 import { abrirClinico, fichaDe } from '../accionesClinica.js';
-import { colorTipo, estadosEnfermedad, fechaVisita, sinTildes, textoClases, textoFila } from '../logica/clinica.js';
+import { colorTipo, estadosEnfermedad, fechaVisita, sinTildes, temaDeHoja, temaDeVisita, textoClases, textoFila, textoPaginas } from '../logica/clinica.js';
 import { nombreCompleto } from '../logica/roperia.js';
 import { IconoClinica } from '../assets/iconos.jsx';
 import { Cabecera, Fondo } from './Formulario.jsx';
 
-const titulos = { enfermedades: 'Enfermedades', operaciones: 'Operaciones y hospitalizaciones', terapias: 'Terapias', vacunas: 'Vacunas', familiares: 'Antecedentes familiares' };
+const titulos = { enfermedades: 'Enfermedades', consultas: 'Consultas y emergencias', operaciones: 'Operaciones y hospitalizaciones', hojas: 'Análisis y otros', terapias: 'Terapias', vacunas: 'Vacunas', familiares: 'Antecedentes familiares' };
 // si son mas de estas, en la ficha salen las primeras y el resto en su ventana
 const maximo = 7;
 const primeras = 5;
@@ -23,11 +23,21 @@ export function filasDe(lista, residenteId) {
       abrir: volver => abrirClinico('ver-enfermedad', { residenteId, ficha, indice: i, volver }),
     })).sort((a, b) => estadosEnfermedad.indexOf(a.grupo) - estadosEnfermedad.indexOf(b.grupo));
   }
-  if (lista === 'operaciones') {
-    // son las mismas atenciones: aqui se ven juntas aunque sean de hace años
-    return (estado.clinica.registros?.visitas ?? []).filter(v => v.clases.some(c => ['Operación', 'Hospitalización'].includes(c))).map(v => ({
-      clave: v.id, nombre: v.motivo, resto: `${textoClases(v.clases)} · ${fechaVisita(v)}`, abrir: volver => abrirClinico('ver-visita', { registro: v, volver }),
-    }));
+  if (['consultas', 'operaciones', 'hojas'].includes(lista)) {
+    // las atenciones y las hojas de papel van juntas, la mas nueva primero
+    const { visitas = [], hojas = [] } = estado.clinica.registros ?? {};
+    return [
+      ...(lista === 'hojas' ? [] : visitas.filter(v => temaDeVisita(v) === lista)).map(v => ({
+        clave: v.id, orden: v.fecha, nombre: v.motivo, texto: `${v.clases} ${fechaVisita(v)} ${v.doctor ?? ''}`,
+        resto: <>{textoClases(v.clases)} · {fechaVisita(v)}{v.paginas.length > 0 && <span className="pastilla gris">{textoPaginas(v)}</span>}</>,
+        abrir: volver => abrirClinico('ver-visita', { registro: v, volver }),
+      })),
+      ...hojas.filter(h => temaDeHoja(h) === lista).map(h => ({
+        clave: h.id, orden: h.anio, nombre: h.detalle || h.clase, texto: `${h.clase} ${h.anio}`,
+        resto: <>{h.clase} · {h.anio || 'Sin año'}<span className="pastilla gris">{textoPaginas(h)}</span></>,
+        abrir: volver => abrirClinico('ver-hoja', { registro: h, volver }),
+      })),
+    ].sort((a, b) => b.orden.localeCompare(a.orden));
   }
   if (lista === 'familiares') return (ficha?.familiares ?? []).map(x => ({ clave: x.nombre, nombre: x.nombre, resto: [x.quien, x.detalle].filter(Boolean).join(' · ') }));
   return (ficha?.[lista] ?? []).map((x, i) => ({ clave: i, nombre: textoFila[lista](x)[0], resto: textoFila[lista](x)[1] }));

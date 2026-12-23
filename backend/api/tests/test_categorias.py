@@ -335,6 +335,16 @@ class RoperiaPorNinoTests(PruebaAPI):
     def editar(self, doc_id, **datos):
         return self.client.put(f'/api/residentes/{doc_id}/', {'nombre': 'Mateo', 'apellidos': 'Quispe Mamani', 'casa': 'Franciscos', 'polo': 'M', 'pantalon': '28', **datos}, format='json')
 
+    def test_corregir_nombre_y_grupo_no_toca_las_tallas(self):
+        antes = self.couch.poner('residente', {'_id': 'residente:x:mateo', 'nombre': 'Matoe', 'apellidos': 'Quispe Mamani', 'casa': 'Angelitos', 'polo': 'M', 'tiene': {'polo': 3}})
+        ruta = f"/api/residentes/{antes['_id']}/"
+        self.assertEqual(self.client.patch(ruta, {'nombre': 'Mateo', 'apellidos': 'Quispe Mamani', 'casa': 'Josefinos'}, format='json').status_code, 200)
+        doc = self.couch.leer('residente', antes['_id'])
+        self.assertEqual((doc['nombre'], doc['casa'], doc['polo'], doc['tiene']), ('Mateo', 'Josefinos', 'M', {'polo': 3}))
+        self.assertEqual(self.client.patch(ruta, {'nombre': '', 'apellidos': 'Q', 'casa': 'Josefinos'}, format='json').status_code, 400)
+        self.couch.poner('residente', {'_id': 'residente:x:otro', 'nombre': 'Luis', 'apellidos': 'Rojas', 'casa': 'Josefinos'})
+        self.assertEqual(self.client.patch(ruta, {'nombre': 'Luis', 'apellidos': 'Rojas', 'casa': 'Josefinos'}, format='json').status_code, 409)
+
     def test_lo_entregado_se_suma_a_cada_nino(self):
         self.assertEqual(self.tiene(self.mateo), {'polo': 0, 'pantalon': 0, 'calzado': 0})
         r = self.mover('salida', cantidad=4, destino='ninos', para=['Mateo (Franciscos)', 'Bruno (Franciscos)'])

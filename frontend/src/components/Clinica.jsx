@@ -1,14 +1,15 @@
 // ventanas del historial clínico y de la agenda
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { estado } from '../estado.js';
 import { largos } from '../validacion.js';
 import {
-  abrirClinico, borrarRegistro, guardarEnfermedad, guardarFicha, guardarRegistro, leerCambioDosis, leerCita, leerEpisodio, leerMedicamento, leerToma, leerVisita, quitarEnfermedad, useMedicamentosActivos,
+  abrirClinico, borrarRegistro, guardarEnfermedad, guardarFicha, guardarRegistro, leerCambioDosis, leerCita, leerEpisodio, leerHoja, leerMedicamento, leerReferencia, leerToma, leerVisita, quitarEnfermedad, useMedicamentosActivos,
 } from '../accionesClinica.js';
 import {
-  buscarVisitas, cambiosDosis, clasesAtencion, clasesEpisodio, colorTipo, conInternado, duracion, especialidades, estadoAlergias, estadosCita, estadosEnfermedad, familia, fechaCorta, fechaVisita, historialSignos, internado, isoDe, leerCantidad, listasFicha, marcarClase, porMes, problemasFamilia, resumenEnfermedad, sexos, signosVitales, textoCantidad, textoClases, textoDuracion, textoHora, textoReceta, tipoDe, tiposEnfermedad, tiposSangre, titulosAtencion, todasLasAlergias, yaLoToma,
+  buscarVisitas, cambiosDosis, clasesAtencion, clasesEpisodio, clasesHoja, colorTipo, conInternado, deReceta, duracion, especialidades, esPdf, estadoAlergias, estadosCita, estadosEnfermedad, familia, fechaCorta, fechaVisita, haceCuanto, historialSignos, internado, isoDe, leerCantidad, listasFicha, marcarClase, porMes, problemasFamilia, resumenEnfermedad, sexos, signosVitales, textoCantidad, textoClases, textoDuracion, textoHora, textoReceta, tipoDe, tiposEnfermedad, tiposSangre, titulosAtencion, todasLasAlergias, yaLoToma,
 } from '../logica/clinica.js';
-import { etiquetasNinos, nombreCompleto, opcionesPorCasa } from '../logica/roperia.js';
+import { getArchivoAPI } from '../servicios/api.js';
+import { casasSugeridas, etiquetasNinos, nombreCompleto, opcionesPorCasa } from '../logica/roperia.js';
 import { IconoAgenda, IconoBorrar, IconoClinica, IconoSigno } from '../assets/iconos.jsx';
 import { useFormulario, CampoNumero, Fondo, Cabecera, Botones, MensajeError } from './Formulario.jsx';
 import { Desplegable } from './Desplegable.jsx';
@@ -85,7 +86,7 @@ function Borrar({ que = 'registro', alBorrar, f }) {
 }
 
 // ventana con formulario; leer: valores -> datos del registro
-function VentanaRegistro({ modal, tipo, titulo, leer, clase = '', Icono = IconoClinica, textoGuardar = 'Guardar', sinBorrar = false, children }) {
+function VentanaRegistro({ modal, tipo, titulo, leer, clase = '', Icono = IconoClinica, textoGuardar = 'Guardar', sinBorrar = false, que, children }) {
   const f = useFormulario();
   const r = ninoDe(modal.registro?.residenteId ?? modal.residenteId);
   return (
@@ -94,7 +95,7 @@ function VentanaRegistro({ modal, tipo, titulo, leer, clase = '', Icono = IconoC
         <Cabecera codigo={<Icono />} color="verde" titulo={titulo} subtitulo={r ? `${nombreCompleto(r)} · ${r.casa}` : 'Elige el niño'} />
         <div className="modal-cuerpo">
           {children(f)}
-          {modal.registro && !sinBorrar && <Borrar alBorrar={() => borrarRegistro(tipo, modal.registro)} f={f} />}
+          {modal.registro && !sinBorrar && <Borrar que={que} alBorrar={() => borrarRegistro(tipo, modal.registro)} f={f} />}
           <MensajeError f={f} />
         </div>
         <Botones textoGuardar={textoGuardar} enviando={f.enviando} />
@@ -116,17 +117,39 @@ function DatosDocumento({ id, titulo, inicial }) {
   );
 }
 
-function ParteDatos({ ficha }) {
+function ParteDatos({ ficha, r, fotos, setFotos, ocupado }) {
+  // si se abrio desde Inicio, sus registros no estan cargados
+  const [referencias] = useState(estado.clinica.residenteId === r.id ? estado.clinica.registros?.referencias : null);
+  const referencia = referencias?.[0];
+  const { registros } = estado.clinica;
+  const campoFotos = (cual, registro, titulo) => <CampoFotos chico id={`fotos-${cual}`} titulo={titulo} registro={registro} fotos={fotos[cual]} setFotos={x => setFotos(antes => ({ ...antes, [cual]: x }))} ocupado={ocupado} />;
   return (
     <>
       <div className="dos-columnas">
+        <Campo id="nombre" titulo="NOMBRES" maxLength={largos.nombreResidente} defaultValue={r.nombre} />
+        <Campo id="apellidos" titulo="APELLIDOS" maxLength={largos.apellidosResidente} defaultValue={r.apellidos} />
+      </div>
+      <div className="dos-columnas">
+        <Elegir id="casa" titulo="GRUPO" inicial={r.casa} opciones={[...new Set([...casasSugeridas, r.casa])].map(c => [c, c])} />
         <Campo id="nacimiento" titulo="FECHA DE NACIMIENTO"><CampoFecha id="nacimiento" max={hoy()} inicial={ficha?.nacimiento} /></Campo>
-        <Campo id="dni" titulo="DNI" inputMode="numeric" maxLength={largos.dni} defaultValue={ficha?.dni} />
         <Elegir id="sexo" titulo="SEXO" inicial={ficha?.sexo} opciones={[['', 'Sin registrar'], ...sexos.map(s => [s, s])]} />
         <Elegir id="sangre" titulo="TIPO DE SANGRE" inicial={ficha?.sangre} opciones={[['', 'No se sabe'], ...tiposSangre.map(t => [t, t])]} />
+        <Campo id="dni" titulo="DNI" inputMode="numeric" maxLength={largos.dni} defaultValue={ficha?.dni} />
+        {referencias && campoFotos('dni', registros?.fotosDni[0], 'FOTO DEL DNI')}
       </div>
       <DatosDocumento id="certificado" titulo="Certificado de discapacidad" inicial={ficha?.certificado} />
       <DatosDocumento id="conadis" titulo="Carnet CONADIS" inicial={ficha?.conadis} />
+      {referencias && (
+        <fieldset className="grupo-campos">
+          <legend>Hoja de referencia{referencias.length > 1 && ' (la última)'}</legend>
+          <div className="dos-columnas">
+            <Especialidad inicial={referencia?.especialidad} />
+            <Campo id="lugar" titulo="HOSPITAL" maxLength={60} defaultValue={referencia?.lugar} placeholder="Ej. Hospital del Niño" />
+            <Campo id="fecha" titulo="CUÁNDO LA DIERON"><CampoFecha id="fecha" max={hoy()} inicial={referencia?.fecha ?? ''} /></Campo>
+            {campoFotos('referencia', registros?.referencias[0], 'FOTO O PDF')}
+          </div>
+        </fieldset>
+      )}
     </>
   );
 }
@@ -229,24 +252,24 @@ function ParteFamilia({ inicial = [] }) {
 }
 
 const partes = {
-  datos: ['Datos personales', ficha => <ParteDatos ficha={ficha} />],
+  datos: ['Datos personales', (ficha, r, resto) => <ParteDatos ficha={ficha} r={r} {...resto} />],
   alergias: ['Alergias', ficha => <ParteAlergias ficha={ficha} />],
   ...Object.fromEntries(Object.entries(listasFicha).map(([clave, { titulo }]) => [clave, [titulo, ficha => <ParteLista clave={clave} inicial={ficha?.[clave]} />]])),
   familiares: ['Antecedentes familiares', ficha => <ParteFamilia inicial={ficha?.familiares} />],
-  notas: ['Notas internas', ficha => <CampoTexto id="notas" titulo="NOTAS" inicial={ficha?.notas} filas={6} />],
 };
 
 export function ModalFicha({ modal }) {
   const f = useFormulario();
   const r = ninoDe(modal.residenteId);
   const [titulo, contenido] = partes[modal.parte];
+  const [fotos, setFotos] = useState({ dni: sinFotos, referencia: sinFotos });
   if (!r) return null;
   return (
     <Fondo>
-      <form className={`modal ${modal.parte === 'familiares' ? 'modal-grande' : 'modal-medio'}`} id="form-ficha" ref={f.formulario} noValidate onSubmit={e => f.enviar(e, v => guardarFicha(modal, v))}>
+      <form className={`modal ${modal.parte === 'familiares' ? 'modal-grande' : 'modal-medio'}`} id="form-ficha" ref={f.formulario} noValidate onSubmit={e => f.enviar(e, v => guardarFicha(modal, v, fotos, cual => setFotos(antes => ({ ...antes, [cual]: sinFotos }))))}>
         <Cabecera codigo={<IconoClinica />} color="verde" titulo={titulo} subtitulo={`${nombreCompleto(r)} · ${r.casa}`} />
         <div className="modal-cuerpo">
-          {contenido(modal.ficha)}
+          {contenido(modal.ficha, r, { fotos, setFotos, ocupado: f.enviando })}
           <MensajeError f={f} />
         </div>
         <Botones textoGuardar="Guardar" enviando={f.enviando} />
@@ -355,6 +378,8 @@ function FilaReceta({ m, activos, alQuitar }) {
 }
 
 let siguienteFila = 1;
+const soloPaginas = (registro, cuales) => registro && { ...registro, paginas: registro.paginas.filter(cuales) };
+
 export function ModalVisita({ modal }) {
   const { registro: v, cita } = modal;
   const ficha = estado.fichas?.find(x => x.residenteId === (v?.residenteId ?? modal.residenteId));
@@ -364,13 +389,15 @@ export function ModalVisita({ modal }) {
   const [clases, setClases] = useState(v?.clases ?? [cita?.clase ?? modal.clase ?? 'Consulta']);
   const [soloAnio, setSoloAnio] = useState(v?.soloAnio ?? false);
   const [activar, setActivar] = useState(true);
+  const [fotos, setFotos] = useState(sinFotos);
+  const [fotosReceta, setFotosReceta] = useState(sinFotos);
   const activos = useMedicamentosActivos(v?.residenteId ?? modal.residenteId);
   const [, tituloMotivo, ejemploMotivo, tituloExamen] = titulosAtencion(clases);
   const esConsulta = clases.includes('Consulta');
   // en una operacion o un internamiento no se piden, salvo que ya tenga
   const conSignos = (!clases.some(c => ['Operación', 'Hospitalización'].includes(c)) && !soloAnio) || Object.keys(v?.signos ?? {}).length > 0;
   return (
-    <VentanaRegistro modal={modal} tipo="visita" titulo={v ? 'Editar atención' : 'Nueva atención'} clase="modal-grande" textoGuardar="Guardar" leer={valores => leerVisita(valores, filas.map(x => x.n))}>
+    <VentanaRegistro modal={modal} tipo="visita" titulo={v ? 'Editar atención' : 'Nueva atención'} clase="modal-grande" textoGuardar="Guardar" leer={valores => leerVisita(valores, filas.map(x => x.n), fotos, fotosReceta)}>
       {f => (
         <>
           {alergias.length > 0 && <div className="consulta-alergias rojo"><b>ALERGIAS</b> {alergias.join(' · ')}</div>}
@@ -380,7 +407,10 @@ export function ModalVisita({ modal }) {
             <div className="clases-atencion" role="group" aria-label="Qué fue">
               {clasesAtencion.map(([c]) => <button key={c} type="button" className={clases.includes(c) ? 'activo' : ''} aria-pressed={clases.includes(c)} onClick={() => setClases(marcarClase(clases, c))}>{clases.includes(c) && '✓ '}{c}</button>)}
             </div>
-            <Campo id="motivo" titulo={tituloMotivo} maxLength={largos.motivo} defaultValue={v?.motivo ?? cita?.motivo} placeholder={`Ej. ${ejemploMotivo}`} />
+            <div className="dos-columnas">
+              <Campo id="motivo" titulo={tituloMotivo} maxLength={largos.motivo} defaultValue={v?.motivo ?? cita?.motivo} placeholder={`Ej. ${ejemploMotivo}`} />
+              <CampoFotos chico titulo="FOTO O PDF DE LA HOJA (OPCIONAL)" registro={soloPaginas(v, p => !deReceta(p))} fotos={fotos} setFotos={setFotos} ocupado={f.enviando} />
+            </div>
           </Seccion>
           <Seccion titulo="Cuándo, dónde y con quién">
             <label className="check-campo solo-anio"><input type="checkbox" name="solo-anio" checked={soloAnio} onChange={e => setSoloAnio(e.target.checked)} /> Fue hace tiempo y solo sé el año</label>
@@ -389,7 +419,7 @@ export function ModalVisita({ modal }) {
               {conInternado(clases) && !soloAnio && <Campo id="salida" titulo="SALIÓ DEL HOSPITAL" ayuda="Vacío si sigue internado."><CampoFecha id="salida" max={hoy()} inicial={v?.salida} /></Campo>}
               <Campo id="lugar" titulo="HOSPITAL O CLÍNICA" maxLength={60} defaultValue={v?.lugar} placeholder="Ej. Hospital del Niño" />
               <Campo id="acompanante" titulo="QUIÉN LO LLEVÓ" maxLength={60} defaultValue={v?.acompanante} placeholder="Ej. Hna. Rosa" />
-              <Campo id="doctor" titulo={esConsulta ? 'DOCTOR/A' : 'DOCTOR/A (OPCIONAL)'} maxLength={60} defaultValue={v?.doctor ?? cita?.doctor} placeholder="Ej. Dra. Salas" />
+              <Campo id="doctor" titulo={esConsulta && !soloAnio ? 'DOCTOR/A' : 'DOCTOR/A (OPCIONAL)'} maxLength={60} defaultValue={v?.doctor ?? cita?.doctor} placeholder="Ej. Dra. Salas" />
               <Especialidad inicial={v?.especialidad ?? cita?.especialidad} />
             </div>
           </Seccion>
@@ -400,12 +430,17 @@ export function ModalVisita({ modal }) {
               <CampoTexto id="diagnosticos" titulo="DIAGNÓSTICO" inicial={v?.diagnosticos.join('\n')} ejemplo="Uno en cada línea" />
             </div>
           </Seccion>
-          {(!soloAnio || v?.medicamentos.length > 0) && <Seccion titulo="Medicamentos recetados">
+          {(!soloAnio || v?.medicamentos.length > 0 || v?.paginas.some(deReceta) || fotosReceta.nuevas.length > 0) && <Seccion titulo="Medicamentos recetados">
             {filas.map(m => (
               <FilaReceta key={m.n} m={m} activos={!v && activar ? activos : null} alQuitar={() => setFilas(x => x.filter(y => y.n !== m.n))} />
             ))}
-            {filas.length < 20 && <button type="button" className="link" data-accion="otro-medicamento" onClick={() => setFilas(x => [...x, { n: siguienteFila++ }])}>+ Otro medicamento</button>}
-            {!v && <label className="check-campo"><input type="checkbox" name="activar" checked={activar} onChange={e => setActivar(e.target.checked)} /> Ponerlo también en lo que toma ahora</label>}
+            <div className="dos-columnas">
+              <div className="receta-opciones">
+                {filas.length < 20 && <button type="button" className="link" data-accion="otro-medicamento" onClick={() => setFilas(x => [...x, { n: siguienteFila++ }])}>+ Otro medicamento</button>}
+                {!v && <label className="check-campo"><input type="checkbox" name="activar" checked={activar} onChange={e => setActivar(e.target.checked)} /> Ponerlo también en lo que toma ahora</label>}
+              </div>
+              <CampoFotos chico titulo="FOTO O PDF DE LA RECETA (OPCIONAL)" id="fotos-receta" registro={soloPaginas(v, deReceta)} fotos={fotosReceta} setFotos={setFotosReceta} ocupado={f.enviando} />
+            </div>
           </Seccion>}
           <Seccion titulo="Estudios e indicaciones">
             <div className="dos-columnas">
@@ -462,7 +497,7 @@ export function ModalVerEnfermedad({ modal }) {
 export function ModalVerVisita({ modal }) {
   const { registro: v } = modal;
   const medidos = historialSignos({ visitas: [v], signos: [] }).filter(s => s.datos.length);
-  const vacia = !medidos.length && !v.diagnosticos.length && !v.medicamentos.length && !internado(v) && ![v.lugar, v.acompanante, v.salida, v.examen, v.estudios, v.indicaciones].some(Boolean);
+  const vacia = !v.paginas.length && !medidos.length && !v.diagnosticos.length && !v.medicamentos.length && !internado(v) && ![v.lugar, v.acompanante, v.salida, v.examen, v.estudios, v.indicaciones].some(Boolean);
   const parrafo = texto => texto && <p className="parrafo">{texto}</p>;
   return (
     <Fondo>
@@ -484,15 +519,17 @@ export function ModalVerVisita({ modal }) {
               )}
             </Dato>
             <Dato titulo="Medicamentos recetados" ancho>
-              {v.medicamentos.length > 0 && (
+              {(v.medicamentos.length > 0 || v.paginas.some(deReceta)) && (<>
                 <ul className="consulta-recetados">
                   {v.medicamentos.map((m, i) => <li key={i}><b>{m.nombre}</b><span>{m.dosis || 'Sin dosis'}</span><span>{m.frecuencia}</span></li>)}
                 </ul>
-              )}
+                <Miniaturas registro={v} guardadas={v.paginas.filter(deReceta)} />
+              </>)}
             </Dato>
             <Dato titulo={v.clases.includes('Consulta') ? 'Lo que encontró el doctor' : v.clases.includes('Operación') ? 'Cómo salió la operación' : 'Qué le hicieron'}>{parrafo(v.examen)}</Dato>
             <Dato titulo="Estudios pedidos">{parrafo(v.estudios)}</Dato>
             <Dato titulo="Indicaciones">{parrafo(v.indicaciones)}</Dato>
+            <Dato titulo="Foto de la hoja" ancho>{v.paginas.some(p => !deReceta(p)) && <Miniaturas registro={v} guardadas={v.paginas.filter(p => !deReceta(p))} />}</Dato>
           </div>
           {vacia && <SinMasDatos />}
           <small className="consulta-registro">Registrado por {v.creadoPor}{v.actualizadoPor && ` · cambiado por ${v.actualizadoPor}`}</small>
@@ -605,6 +642,7 @@ export function ModalEpisodio({ modal }) {
             <Cantidad id="minutos" titulo="CUÁNTO DURÓ" inicial={textoDuracion(e?.minutos)} tipo={duracion} />
             <FechaYHora registro={e} />
           </div>
+          <Campo id="testigo" titulo="QUIÉN LO VIO" maxLength={60} defaultValue={e?.testigo} placeholder="Ej. Hna. Rosa" />
           <CampoTexto id="descripcion" titulo="QUÉ PASÓ" inicial={e?.descripcion} ejemplo="Cómo empezó, qué parte del cuerpo…" />
           <CampoTexto id="accion" titulo="QUÉ SE HIZO" inicial={e?.accion} filas={2} />
         </>
@@ -669,7 +707,7 @@ export function TarjetaConsulta({ v, volver = null, corta = false }) {
 export function FilaEpisodio({ e, volver = null }) {
   return (
     <button type="button" className="registro-fila" data-accion="editar-episodio" onClick={() => abrirClinico('episodio', { registro: e, volver })}>
-      <span><b>{e.clase}{e.minutos > 0 && ` · ${textoDuracion(e.minutos)}`}</b><small>{e.descripcion || 'Sin descripción'}</small></span>
+      <span><b>{e.clase}{e.minutos > 0 && ` · ${textoDuracion(e.minutos)}`}</b><small>{[e.testigo && `Lo vio ${e.testigo}`, e.descripcion].filter(Boolean).join(' · ') || 'Sin descripción'}</small></span>
       <small>{fechaCorta(e.fecha)}{e.hora && <><br />{textoHora(e.hora)}</>}</small>
     </button>
   );
@@ -684,6 +722,217 @@ export function FilaMedicamento({ m, volver = null }) {
   );
 }
 
+// ---------- hojas antiguas: fotos o PDF de lo que esta en papel ----------
+// una hoja puede tener varias paginas: cada una es una foto o un PDF
+// una pagina ya guardada: { url, fallo }
+function useArchivo(tipo, id, pagina) {
+  const [dato, setDato] = useState({ url: null, fallo: false });
+  useEffect(() => {
+    let sigue = true;
+    let creada = null;
+    getArchivoAPI(tipo, id, pagina).then(b => {
+      if (sigue) setDato({ url: creada = URL.createObjectURL(b), fallo: false });
+    }, () => sigue && setDato({ url: null, fallo: true }));
+    return () => {
+      sigue = false;
+      // un momento despues: si se abrio en otra pestaña, que alcance a cargar
+      if (creada) setTimeout(() => URL.revokeObjectURL(creada), 60 * 1000);
+    };
+  }, [tipo, id, pagina]);
+  return dato;
+}
+
+// las flechas del teclado pasan de una pagina a otra. ir: null si no hay a donde
+function useFlechas(n, cuantas, ir) {
+  useEffect(() => {
+    if (!ir) return;
+    const pasar = e => {
+      const otra = n + ({ ArrowLeft: -1, ArrowRight: 1 }[e.key] ?? 0);
+      if (otra !== n && otra >= 0 && otra < cuantas) ir(otra);
+    };
+    window.addEventListener('keydown', pasar);
+    return () => window.removeEventListener('keydown', pasar);
+  });
+}
+
+// una foto o un PDF en grande, encima de la ventana y sin salir de la pagina
+function VisorGrande({ url, pdf, fallo, nombre, n, cuantas, ir, cerrar }) {
+  const dialogo = useRef(null);
+  useLayoutEffect(() => dialogo.current.showModal(), []);
+  useFlechas(n, cuantas, ir);
+  return (
+    // Escape cierra solo esto, no la ventana de abajo
+    <dialog ref={dialogo} className="visor" aria-label={nombre} onClose={cerrar} onKeyDown={e => e.key === 'Escape' && e.stopPropagation()} onClick={e => e.target === e.currentTarget && cerrar()}>
+      <header><b>{nombre}</b>{cuantas > 1 && <span>{n + 1} de {cuantas}</span>}<button type="button" className="btn-cerrar" aria-label="Cerrar vista" onClick={cerrar}>×</button></header>
+      <div className="visor-hoja">
+        {!url ? <p className="hoja-espera">{fallo ? 'No se pudo abrir' : 'Abriendo…'}</p>
+          : pdf ? <><iframe src={url} title={nombre} /><a className="btn btn-blanco solo-movil" href={url} target="_blank" rel="noreferrer">Abrir el PDF</a></>
+            : <div className="visor-foto"><img src={url} alt={nombre} /></div>}
+        {cuantas > 1 && (
+          <>
+            <button type="button" className="paginacion-flecha" aria-label="Anterior" disabled={n === 0} onClick={() => ir(n - 1)}>‹</button>
+            <button type="button" className="paginacion-flecha" aria-label="Siguiente" disabled={n === cuantas - 1} onClick={() => ir(n + 1)}>›</button>
+          </>
+        )}
+      </div>
+    </dialog>
+  );
+}
+
+// en pequeño; al tocarla se ve en grande
+function Miniatura({ url, pdf, nombre, fallo, alQuitar, ocupado, n, cuantas, abierta, ir }) {
+  return (
+    <li>
+      {url ? (
+        <button type="button" className="hoja-mini" title={`Ver ${nombre}`} onClick={() => ir(n)}>
+          {pdf ? <><b>PDF</b><iframe src={`${url}#toolbar=0&navpanes=0&view=FitH`} title={nombre} tabIndex={-1} /></> : <img src={url} alt={nombre} />}
+        </button>
+      ) : <span className="hoja-mini">{fallo ? 'No se pudo abrir' : 'Abriendo…'}</span>}
+      {abierta && <VisorGrande {...{ url, pdf, fallo, nombre, n, cuantas, ir }} cerrar={() => ir(null)} />}
+      {alQuitar && <button type="button" className="btn-cerrar" aria-label={`Quitar ${nombre}`} disabled={ocupado} onClick={alQuitar}>×</button>}
+    </li>
+  );
+}
+
+const MiniaturaGuardada = ({ registro, pagina, ...resto }) => <Miniatura {...useArchivo(registro.tipo, registro.id, pagina.id)} pdf={esPdf(pagina)} {...resto} />;
+
+// guardadas: las paginas de un registro; nuevas: las que se acaban de elegir. alQuitar(pagina, esNueva)
+function Miniaturas({ registro, guardadas, nuevas = [], alQuitar, ocupado }) {
+  const [abierta, setAbierta] = useState(null);
+  const cuantas = guardadas.length + nuevas.length;
+  const comun = (n, x, esNueva) => ({ n, cuantas, ir: setAbierta, abierta: abierta === n, ocupado, alQuitar: alQuitar && (() => alQuitar(x, esNueva)) });
+  if (!cuantas) return null;
+  return (
+    <ul className="hojas-elegidas">
+      {guardadas.map((p, i) => <MiniaturaGuardada key={p.id} registro={registro} pagina={p} nombre={`Página ${i + 1}`} {...comun(i, p, false)} />)}
+      {nuevas.map((x, i) => <Miniatura key={x.url} url={x.url} pdf={x.pdf} nombre={x.archivo.name} {...comun(guardadas.length + i, x, true)} />)}
+    </ul>
+  );
+}
+
+// las paginas que tiene y las que se agregan. fotos: { nuevas: [{ archivo, url, pdf }], quitar: [ids] }
+const sinFotos = { nuevas: [], quitar: [] };
+// chico: en fila y del alto de un campo
+function CampoFotos({ id = 'archivos', chico = false, registro, fotos, setFotos, ocupado, titulo = 'FOTOS O PDF', ayuda }) {
+  const { nuevas, quitar } = fotos;
+  const guardadas = (registro?.paginas ?? []).filter(p => !quitar.includes(p.id));
+  const hay = guardadas.length + nuevas.length;
+  const elegir = e => {
+    const elegidas = [...e.target.files].map(archivo => ({ archivo, url: URL.createObjectURL(archivo), pdf: archivo.type === 'application/pdf' }));
+    e.target.value = '';
+    setFotos({ ...fotos, nuevas: [...nuevas, ...elegidas] });
+  };
+  return (
+    <div className={`campo ${chico ? 'fotos-chico' : ''}`}>
+      <label htmlFor={id}>{titulo}</label>
+      <div className="fotos-fila">
+        <Miniaturas registro={registro} guardadas={guardadas} nuevas={nuevas} ocupado={ocupado} alQuitar={(x, esNueva) => setFotos(esNueva ? { ...fotos, nuevas: nuevas.filter(y => y !== x) } : { ...fotos, quitar: [...quitar, x.id] })} />
+        <label className="elegir-hojas" title={hay ? 'Agregar otra foto o PDF' : undefined}>
+          <input id={id} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" disabled={ocupado} onChange={elegir} />
+          <b>{!hay ? 'Elegir foto o PDF' : chico ? '+' : '+ Agregar otra página'}</b>
+          {!hay && ayuda && <small>{ayuda}</small>}
+        </label>
+      </div>
+    </div>
+  );
+}
+
+// agregar o editar una hoja. modal.dni: la foto del DNI, que no lleva año ni que es
+export function ModalHoja({ modal }) {
+  const { registro: h } = modal;
+  const [fotos, setFotos] = useState(sinFotos);
+  const dni = modal.dni || h?.clase === 'DNI';
+  const nacimiento = estado.fichas?.find(x => x.residenteId === (h?.residenteId ?? modal.residenteId))?.nacimiento;
+  return (
+    <VentanaRegistro modal={modal} tipo="hoja" titulo={dni ? 'Foto del DNI' : h ? 'Editar hoja' : 'Agregar análisis'} clase="modal-medio" que={dni ? 'foto' : 'hoja'} leer={v => leerHoja(v, h, fotos)}>
+      {f => (
+        <>
+          <CampoFotos registro={h} fotos={fotos} setFotos={setFotos} ocupado={f.enviando} ayuda={dni ? 'Puedes poner los dos lados' : 'Si tiene varias páginas, elígelas juntas'} />
+          {dni ? <input type="hidden" name="clase" value="DNI" /> : (
+            <>
+              <div className="dos-columnas">
+                <Elegir id="clase" titulo="QUÉ ES" inicial={h?.clase ?? modal.clase ?? 'Consulta'} opciones={clasesHoja.map(c => [c, c])} />
+                <Elegir id="anio" titulo="AÑO" inicial={h?.anio} opciones={[['', 'No se sabe'], ...aniosDesde(nacimiento, h?.anio)]} />
+              </div>
+              <Campo id="detalle" titulo="DETALLE (OPCIONAL)" maxLength={largos.motivo} defaultValue={h?.detalle} placeholder="Ej. Análisis de sangre" />
+            </>
+          )}
+        </>
+      )}
+    </VentanaRegistro>
+  );
+}
+
+function Pagina({ h, pagina, n, ir, grande, setGrande }) {
+  const { url, fallo } = useArchivo(h.tipo, h.id, pagina.id);
+  const visor = grande && <VisorGrande url={url} fallo={fallo} pdf={esPdf(pagina)} nombre={h.detalle || h.clase} n={n} cuantas={h.paginas.length} ir={ir} cerrar={() => setGrande(false)} />;
+  if (!url) return <>{visor}<p className="hoja-espera">{fallo ? 'No se pudo abrir: cierra y vuelve a intentarlo.' : 'Abriendo…'}</p></>;
+  return (
+    <>
+      {esPdf(pagina) ? <iframe className="hoja-pdf" src={url} title={h.clase} /> : <img className="hoja-foto" src={url} alt={`${h.clase} ${h.anio}`} />}
+      <button type="button" className="link" data-accion="ver-en-grande" onClick={() => setGrande(true)}>Ver en grande</button>
+      {visor}
+    </>
+  );
+}
+
+export function ModalVerHoja({ modal }) {
+  const { registro: h } = modal;
+  const [n, setN] = useState(0);
+  const [grande, setGrande] = useState(false);
+  const dni = h.clase === 'DNI';
+  const cuantas = h.paginas.length;
+  // en grande ya las escucha el visor
+  useFlechas(n, cuantas, grande ? null : setN);
+  return (
+    <Fondo>
+      <div className="modal modal-grande" role="dialog" aria-label={h.clase}>
+        <Cabecera codigo={<IconoClinica />} color="verde" titulo={dni ? 'Foto del DNI' : `${h.clase} · ${h.anio || 'Sin año'}`} subtitulo={h.detalle || `Guardada por ${h.creadoPor}`} />
+        <div className="modal-cuerpo hoja-ver"><Pagina key={h.paginas[n].id} h={h} pagina={h.paginas[n]} n={n} ir={setN} grande={grande} setGrande={setGrande} /></div>
+        <div className="modal-footer">
+          <button type="button" className="btn btn-blanco" data-accion="editar-hoja" onClick={() => abrirClinico('hoja', { registro: h })}>{dni ? 'Cambiar o borrar' : 'Editar'}</button>
+          {cuantas > 1 && (
+            <div className="hoja-pasar">
+              <button type="button" className="paginacion-flecha" aria-label="Página anterior" disabled={n === 0} onClick={() => setN(n - 1)}>‹</button>
+              <span>{n + 1} de {cuantas}</span>
+              <button type="button" className="paginacion-flecha" aria-label="Página siguiente" disabled={n === cuantas - 1} onClick={() => setN(n + 1)}>›</button>
+            </div>
+          )}
+        </div>
+      </div>
+    </Fondo>
+  );
+}
+
+// ---------- hojas de referencia ----------
+export function FilaReferencia({ x, volver = null }) {
+  return (
+    <button type="button" className="registro-fila" data-accion="editar-referencia" onClick={() => abrirClinico('referencia', { registro: x, volver })}>
+      <span><b>{x.especialidad}</b><small>{x.lugar}</small></span>
+      <small>{fechaCorta(x.fecha)}<br />{haceCuanto(x.fecha)}</small>
+    </button>
+  );
+}
+
+export function ModalReferencia({ modal }) {
+  const { registro: x } = modal;
+  const [fotos, setFotos] = useState(sinFotos);
+  return (
+    <VentanaRegistro modal={modal} tipo="referencia" titulo="Hoja de referencia" clase="modal-medio" que="hoja de referencia" leer={v => leerReferencia(v, fotos)}>
+      {f => (
+        <>
+          <div className="dos-columnas">
+            <Especialidad inicial={x?.especialidad} />
+            <Campo id="lugar" titulo="HOSPITAL" maxLength={60} defaultValue={x?.lugar} placeholder="Ej. Hospital del Niño" />
+          </div>
+          <Campo id="fecha" titulo="CUÁNDO LA DIERON"><CampoFecha id="fecha" max={hoy()} inicial={x?.fecha ?? ''} /></Campo>
+          <CampoFotos chico registro={x} fotos={fotos} setFotos={setFotos} ocupado={f.enviando} titulo="FOTO O PDF (OPCIONAL)" />
+        </>
+      )}
+    </VentanaRegistro>
+  );
+}
+
 // los medicamentos no van por mes: primero los que toma ahora
 const porUso = lista => [
   { mes: 'Toma ahora', registros: lista.filter(m => !m.hasta) }, { mes: 'Ya no toma', registros: lista.filter(m => m.hasta) },
@@ -693,6 +942,7 @@ const listas = {
   visitas: { titulo: 'Atenciones médicas', Fila: ({ x, volver }) => <TarjetaConsulta v={x} volver={volver} /> },
   episodios: { titulo: 'Convulsiones y espasmos', Fila: ({ x, volver }) => <FilaEpisodio e={x} volver={volver} /> },
   medicamentos: { titulo: 'Medicamentos', Fila: ({ x, volver }) => <FilaMedicamento m={x} volver={volver} />, agrupar: porUso },
+  referencias: { titulo: 'Hojas de referencia', Fila: FilaReferencia },
 };
 const deCuantas = 20;
 const plurales = { Consulta: 'Consultas', Emergencia: 'Emergencias', Operación: 'Operaciones', Hospitalización: 'Hospitalizaciones' };

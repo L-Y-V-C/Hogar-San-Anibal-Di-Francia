@@ -6,6 +6,7 @@ import { nombreCompleto } from './roperia.js';
 export const tiposSangre = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
 
 export const sexos = ['Masculino', 'Femenino'];
+export const clasesHoja = ['Consulta', 'Análisis', 'Receta', 'Operación', 'Hospitalización', 'Otro'];
 export const clasesEpisodio = ['Convulsión', 'Espasmo', 'Ausencia', 'Otro'];
 export const estadosCita = [['pendiente', 'Pendiente'], ['atendida', 'Atendida'], ['cancelada', 'Cancelada']];
 export const especialidades = ['Pediatría', 'Neurología', 'Psiquiatría', 'Psicología', 'Traumatología', 'Medicina física y rehabilitación', 'Odontología', 'Oftalmología', 'Medicina general'];
@@ -240,6 +241,8 @@ export const registroDesdeDoc = doc => ({
   ...doc, id: doc._id, residenteId: doc.residente_id,
   ...(doc.tipo === 'visita' && { clases: doc.clases ?? ['Consulta'] }),
   // las citas de antes no decian que eran
+  // las primeras hojas tenian un solo archivo
+  ...(['hoja', 'referencia', 'visita'].includes(doc.tipo) && { paginas: doc.paginas ?? (doc.archivo ? [{ id: 'archivo', tipo: doc.archivo }] : []) }),
   ...(doc.tipo === 'cita' && { clase: doc.clase || 'Consulta' }),
 });
 
@@ -274,11 +277,32 @@ const cuando = r => `${r.fecha} ${r.hora || '00:00'} ${r.creado ?? ''}`;
 export const masReciente = (a, b) => cuando(b).localeCompare(cuando(a));
 export const masProxima = (a, b) => cuando(a).localeCompare(cuando(b));
 
+// hojas antiguas: el año mas nuevo primero, las que no tienen año al final; en cada año, como se subieron
+const hojasEnOrden = hojas => hojas.sort((a, b) => b.anio.localeCompare(a.anio) || a.creado.localeCompare(b.creado));
+// en que pestaña de sus antecedentes sale cada hoja
+export const temaDeHoja = ({ clase }) => ({ Consulta: 'consultas', Operación: 'operaciones', Hospitalización: 'operaciones' })[clase] ?? 'hojas';
+export const temaDeVisita = ({ clases }) => (clases.some(c => ['Operación', 'Hospitalización'].includes(c)) ? 'operaciones' : 'consultas');
+// en una atencion, las fotos de la receta van aparte de las de la hoja
+export const deReceta = pagina => pagina.id.startsWith('receta-');
+export const esPdf = pagina => pagina.tipo === 'application/pdf';
+export const textoPaginas = ({ paginas }) => (paginas.length > 1 ? `${paginas.length} archivos` : paginas[0] && esPdf(paginas[0]) ? 'PDF' : 'Foto');
+
+// '2026-12-12' -> 'hace 11 días'
+export function haceCuanto(iso, hoy = new Date()) {
+  const [a, m, d] = iso.split('-').map(Number);
+  const dias = Math.round((new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()) - new Date(a, m - 1, d)) / (24 * 60 * 60 * 1000));
+  if (dias < 1) return 'hoy';
+  if (dias < 60) return `hace ${dias} ${dias === 1 ? 'día' : 'días'}`;
+  return dias < 730 ? `hace ${Math.floor(dias / 30.4)} meses` : `hace ${Math.floor(dias / 365.25)} años`;
+}
+
 // lo que manda el servidor -> listas con lo mas nuevo primero
 export function registrosDesdeDocs(datos) {
   const lista = tipo => (datos[tipo] ?? []).map(registroDesdeDoc).sort(masReciente);
   const medicamentos = (datos.medicamento ?? []).map(registroDesdeDoc).sort((a, b) => a.nombre.localeCompare(b.nombre));
-  return { visitas: lista('visita'), signos: lista('signos'), episodios: lista('episodio'), medicamentos };
+  // la foto del DNI se guarda igual que las hojas, pero va en sus datos
+  const hojas = hojasEnOrden((datos.hoja ?? []).map(registroDesdeDoc));
+  return { visitas: lista('visita'), signos: lista('signos'), episodios: lista('episodio'), referencias: lista('referencia'), hojas: hojas.filter(h => h.clase !== 'DNI'), fotosDni: hojas.filter(h => h.clase === 'DNI'), medicamentos };
 }
 
 const redondo = n => Math.round(n * 10) / 10;

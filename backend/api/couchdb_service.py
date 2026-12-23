@@ -1,3 +1,4 @@
+import base64
 import logging
 import os
 import random
@@ -35,7 +36,7 @@ DBS = {
     # historial clinico: la ficha medica de cada residente (solo administradores)
     'ficha':      os.getenv('COUCHDB_DB_CLINICA', 'casa_clinica'),
     # y sus registros, en la misma base
-    **dict.fromkeys(('visita', 'signos', 'medicamento', 'episodio', 'cita', 'cambio_clinico'), os.getenv('COUCHDB_DB_CLINICA', 'casa_clinica')),
+    **dict.fromkeys(('visita', 'signos', 'medicamento', 'episodio', 'cita', 'hoja', 'referencia', 'cambio_clinico'), os.getenv('COUCHDB_DB_CLINICA', 'casa_clinica')),
 }
 TIPOS_VALIDOS = set(DBS)
 # cada base una vez (dos tipos pueden vivir en la misma)
@@ -160,19 +161,46 @@ def get_documents_by_type(doc_type, con_secretos=False):
     return docs, 200
 
 
-def create_document(doc_data, doc_id=None):
+def create_document(doc_data, doc_id=None, adjuntos=None):
     """Crea un documento en la base de su tipo. Exige un 'tipo' válido y
     descarta campos reservados.
     doc_id: identificador fijo (por ejemplo 'donador:parroquia-san-jose'); si ya existe,
-    CouchDB responde 409 y no se crea otro igual aunque dos personas lo creen a la vez."""
+    CouchDB responde 409 y no se crea otro igual aunque dos personas lo creen a la vez.
+    adjuntos: {nombre: (tipo, bytes)}, los archivos que se guardan junto con el documento."""
     tipo = doc_data.get('tipo')
     if tipo not in TIPOS_VALIDOS:
         return {'error': 'Tipo inválido'}, 400
+    doc = _quitar_reservados(doc_data)
+    if adjuntos:
+        doc['_attachments'] = _adjuntos(adjuntos)
     if doc_id is None:
-        return _request('POST', _db_url(tipo), json=_quitar_reservados(doc_data))
+        return _request('POST', _db_url(tipo), json=doc)
     if not _id_valido(doc_id):
         return {'error': 'ID no válido'}, 400
-    return _request('PUT', _doc_url(tipo, doc_id), json=_quitar_reservados(doc_data))
+    return _request('PUT', _doc_url(tipo, doc_id), json=doc)
+
+
+# ---------- archivos (las fotos de las hojas) ----------
+def _adjuntos(archivos):
+    return {n: {'content_type': tipo, 'data': base64.b64encode(datos).decode()} for n, (tipo, datos) in archivos.items()}
+
+
+def leer_adjunto(doc_id, tipo_esperado, nombre):
+    """(contenido en bytes, 200) o (error, status)."""
+    doc, status = _leer_documento(doc_id, tipo_esperado)
+    if status != 200:
+        return doc, status
+    try:
+        r = session.request('GET', f"{_doc_url(tipo_esperado, doc_id)}/{quote(str(nombre), safe='')}", timeout=TIMEOUT)
+    except requests.exceptions.RequestException:
+        logger.exception('No se pudo leer el archivo de CouchDB')
+        return {'error': 'Servicio de base de datos no disponible'}, 503
+    return (r.content, 200) if r.status_code == 200 else ({'error': 'No encontrado'}, r.status_code)
+
+
+def poner_adjuntos(doc, archivos):
+    """Le devuelve sus archivos a un documento restaurado de un respaldo."""
+    return _request('PUT', _doc_url(doc['tipo'], doc['_id']), json={**doc, '_attachments': {**doc.get('_attachments', {}), **_adjuntos(archivos)}})
 
 
 def slug(texto):
@@ -204,11 +232,12 @@ def get_document_con_secretos(doc_id, tipo_esperado):
     return _leer_documento(doc_id, tipo_esperado)
 
 
-def update_document(doc_id, doc_data, rev, tipo_esperado, fusionar=False):
+def update_document(doc_id, doc_data, rev, tipo_esperado, fusionar=False, adjuntos=None, quitar=()):
     """Actualiza un documento verificando su tipo.
 
     fusionar=True conserva los campos actuales que el cliente no envió
     (por ejemplo, el hash 'clave' de un usuario).
+    adjuntos: archivos que se suman a los que tiene; quitar: nombres de los que se borran.
     rev=None usa la revisión actual (para cambios que no dependen de lo que vio el cliente)."""
     actual, status = _leer_documento(doc_id, tipo_esperado)
     if status != 200:
@@ -222,6 +251,10 @@ def update_document(doc_id, doc_data, rev, tipo_esperado, fusionar=False):
     nuevo['tipo'] = tipo_esperado   # el tipo no se puede cambiar desde fuera
     nuevo['_id'] = actual['_id']
     nuevo['_rev'] = rev or actual['_rev']
+    # los que no se mandan, CouchDB los borra
+    archivos = {**{n: a for n, a in actual.get('_attachments', {}).items() if n not in quitar}, **_adjuntos(adjuntos or {})}
+    if archivos:
+        nuevo['_attachments'] = archivos
     return _request('PUT', _doc_url(tipo_esperado, actual['_id']), json=nuevo)
 
 

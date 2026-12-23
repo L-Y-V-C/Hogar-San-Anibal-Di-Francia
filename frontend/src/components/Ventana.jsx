@@ -5,7 +5,7 @@ import { PanelProducto, PanelMovimiento, PanelDonador, PanelPersona, PanelActivi
 import { MenuMas } from './MenuMas.jsx';
 import { ModalEditarMerch, ModalPersona } from './Merch.jsx';
 import { ModalPedidoRoperia, ModalTallaRoperia, ModalMinimosRoperia } from './Roperia.jsx';
-import { ModalFicha, ModalEnfermedad, ModalVerEnfermedad, ModalVisita, ModalVerVisita, ModalSignos, ModalMedicamento, ModalVerMedicamento, ModalCambiarDosis, ModalEpisodio, ModalCita, ModalLista } from './Clinica.jsx';
+import { ModalFicha, ModalEnfermedad, ModalVerEnfermedad, ModalVisita, ModalVerVisita, ModalSignos, ModalMedicamento, ModalVerMedicamento, ModalCambiarDosis, ModalEpisodio, ModalCita, ModalLista, ModalHoja, ModalVerHoja, ModalReferencia } from './Clinica.jsx';
 import { ModalListaFicha } from './ListaFicha.jsx';
 
 const ventanas = {
@@ -35,6 +35,9 @@ const ventanas = {
   'cambiar-dosis': ModalCambiarDosis,
   episodio: ModalEpisodio,
   cita: ModalCita,
+  hoja: ModalHoja,
+  'ver-hoja': ModalVerHoja,
+  referencia: ModalReferencia,
   'lista-clinica': ModalLista,
   'lista-ficha': ModalListaFicha,
   'pedido-roperia': ModalPedidoRoperia,

@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
-from .couchdb_service import COUCHDB_URL, BASES, _request
+from .couchdb_service import COUCHDB_URL, BASES, _request, get_documents_by_type, leer_adjunto, poner_adjuntos
 
 # hora de Lima: el nombre del archivo y "que dia es" van en esa hora
 ZONA = timezone(timedelta(hours=-5))
@@ -47,7 +47,7 @@ class ErrorRespaldo(Exception):
 
 # ---------- la base ----------
 def exportar():
-    """{'docs': [...]} con todos los documentos (sin _rev ni los indices). Sirve para setup_couch --datos."""
+    """{'docs': [...]} con todos los documentos (sin _rev, los indices ni los archivos de las hojas: esos van aparte, ver guardar_hojas). Sirve para setup_couch --datos."""
     docs = []
     for base in BASES:
         desde = None
@@ -61,11 +61,75 @@ def exportar():
             filas = datos.get('rows', [])
             for fila in filas[:PAGINA]:
                 if not fila['id'].startswith('_design/') and fila.get('doc'):
-                    docs.append({k: v for k, v in fila['doc'].items() if k != '_rev'})
+                    docs.append({k: v for k, v in fila['doc'].items() if k not in ('_rev', '_attachments')})
             if len(filas) <= PAGINA:
                 break
             desde = filas[PAGINA]['id']
     return {'docs': docs}
+
+
+# ---------- las fotos de las hojas ----------
+# (y las del DNI y las referencias) cada una se sube una sola vez, en su propia carpeta: asi los respaldos siguen siendo chicos
+CON_ARCHIVO = ('hoja', 'referencia', 'visita')
+EXTENSIONES = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf'}
+
+
+def carpeta_hojas(drive, carpeta):
+    return drive.carpeta(f'{carpeta} - hojas')
+
+
+def paginas_de(doc):
+    """[{'id', 'tipo'}]: los archivos de una hoja. Las primeras tenian uno solo, llamado 'archivo'."""
+    return doc.get('paginas') or ([{'id': 'archivo', 'tipo': doc['archivo']}] if doc.get('archivo') else [])
+
+
+def nombre_pagina(doc, pagina):
+    return f"hoja-{doc['_id']}-{pagina['id']}.{EXTENSIONES[pagina['tipo']]}"
+
+
+def guardar_hojas(drive, carpeta, docs):
+    """Sube los archivos que todavia no estan en Drive. Devuelve cuantos subio."""
+    paginas = [(d, p) for d in docs if d.get('tipo') in CON_ARCHIVO for p in paginas_de(d)]
+    if not paginas:
+        return 0
+    destino = carpeta_hojas(drive, carpeta)
+    ya = {a['name'] for a in drive.listar(destino)}
+    subidas = 0
+    for doc, pagina in paginas:
+        nombre = nombre_pagina(doc, pagina)
+        if nombre in ya:
+            continue
+        contenido, status = leer_adjunto(doc['_id'], doc['tipo'], pagina['id'])
+        if status == 404:  # la borraron mientras tanto
+            continue
+        if status != 200:
+            raise ErrorRespaldo(f"No se pudo leer la hoja {doc['_id']} ({status})")
+        drive.subir(nombre, contenido, destino, pagina['tipo'])
+        subidas += 1
+    return subidas
+
+
+def restaurar_hojas(drive, carpeta):
+    """Devuelve sus archivos a las hojas que no los tienen. -> (cuantos, los que no estan en Drive)"""
+    faltan = []
+    for tipo in CON_ARCHIVO:
+        docs, status = get_documents_by_type(tipo)
+        if status != 200:
+            raise ErrorRespaldo(f'No se pudieron leer las hojas ({status})')
+        faltan += [(d, [p for p in paginas_de(d) if p['id'] not in d.get('_attachments', {})]) for d in docs]
+    faltan = [(d, ps) for d, ps in faltan if ps]
+    en_drive = {a['name']: a['id'] for a in drive.listar(carpeta_hojas(drive, carpeta))} if faltan else {}
+    cuantas, perdidas = 0, []
+    for doc, paginas in faltan:
+        hay = [p for p in paginas if nombre_pagina(doc, p) in en_drive]
+        perdidas += [nombre_pagina(doc, p) for p in paginas if p not in hay]
+        if not hay:
+            continue
+        _, status = poner_adjuntos(doc, {p['id']: (p['tipo'], drive.bajar(en_drive[nombre_pagina(doc, p)])) for p in hay})
+        if status not in (200, 201):
+            raise ErrorRespaldo(f"No se pudo restaurar la hoja {doc['_id']} ({status})")
+        cuantas += len(hay)
+    return cuantas, perdidas
 
 
 def comprimir(datos):
@@ -166,20 +230,26 @@ class Drive:
             return encontradas[0]['id']
         return self._pedir('POST', URL_ARCHIVOS, json={'name': nombre, 'mimeType': TIPO_CARPETA}, params={'fields': 'id'})['id']
 
-    def subir(self, nombre, contenido, carpeta_id):
+    def subir(self, nombre, contenido, carpeta_id, tipo='application/gzip'):
         """Sube un archivo (subida en una sola parte: los respaldos son chicos). Devuelve su id."""
         # "multipart/related": primero los datos del archivo (nombre y carpeta), despues el contenido
         limite = f'respaldo{uuid.uuid4().hex}'
         metadatos = json.dumps({'name': nombre, 'parents': [carpeta_id]}).encode('utf-8')
         cuerpo = b''.join([
             f'--{limite}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'.encode(), metadatos,
-            f'\r\n--{limite}\r\nContent-Type: application/gzip\r\n\r\n'.encode(), contenido,
+            f'\r\n--{limite}\r\nContent-Type: {tipo}\r\n\r\n'.encode(), contenido,
             f'\r\n--{limite}--\r\n'.encode(),
         ])
         return self._pedir(
             'POST', URL_SUBIR, params={'uploadType': 'multipart', 'fields': 'id,name,size'},
             data=cuerpo, headers={'Content-Type': f'multipart/related; boundary={limite}'},
         )
+
+    def bajar(self, archivo_id):
+        r = self.sesion.get(f'{URL_ARCHIVOS}/{archivo_id}', params={'alt': 'media'}, timeout=ESPERA)
+        if r.status_code >= 400:
+            raise ErrorRespaldo(f'Drive respondio {r.status_code}: {_error_de(r)}')
+        return r.content
 
     def listar(self, carpeta_id):
         """[{'id', 'name'}] de lo que hay en la carpeta."""

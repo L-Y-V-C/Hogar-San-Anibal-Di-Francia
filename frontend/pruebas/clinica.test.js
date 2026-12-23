@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cambiosDosis, edadDe, textoEdad, estadoAlergias, estadoVence, fechaCorta, fichaDesdeDoc, filtrarNinos, registrosDesdeDocs, historialSignos, citasPendientes, citaPasada, semanasDelMes, gruposNinos, listasFicha, textoFila, tiposEnfermedad, estadosEnfermedad, tipoDe, resumenEnfermedad, juntarFamiliares, fechaVisita, internado, marcarClase, textoClases, titulosAtencion, duracion, leerCantidad, minutosDe, textoCantidad, textoDuracion, conBarras, isoDeTexto, textoHora, partesHora, horaDe, partirCambio, textoDeIso, porMes, buscarVisitas, filtrarCambios, porHacer, yaLoToma } from '../src/logica/clinica.js';
+import { cambiosDosis, edadDe, textoEdad, estadoAlergias, estadoVence, fechaCorta, fichaDesdeDoc, filtrarNinos, registrosDesdeDocs, historialSignos, citasPendientes, citaPasada, semanasDelMes, gruposNinos, listasFicha, textoFila, tiposEnfermedad, estadosEnfermedad, tipoDe, resumenEnfermedad, juntarFamiliares, fechaVisita, internado, marcarClase, textoClases, titulosAtencion, duracion, leerCantidad, minutosDe, textoCantidad, textoDuracion, conBarras, isoDeTexto, textoHora, partesHora, horaDe, partirCambio, textoDeIso, porMes, buscarVisitas, filtrarCambios, porHacer, yaLoToma, temaDeHoja, temaDeVisita, haceCuanto } from '../src/logica/clinica.js';
 import { reglas } from '../src/validacion.js';
 import { columnasNinos, filasFicha, filasNinos, nombreArchivoClinico } from '../src/logica/exportarClinica.js';
 
@@ -235,4 +235,22 @@ test('al recetar avisa si ya lo toma o si toma uno parecido', () => {
   assert.deepEqual(yaLoToma(activos, 'acido valproico'), { parecido: activos[1] });
   assert.deepEqual(yaLoToma(activos, 'Paracetamol'), { parecido: undefined });
   assert.deepEqual(yaLoToma(activos, ''), {});
+});
+
+test('las hojas antiguas van por año y las que no tienen año al final', () => {
+  const hoja = (id, anio, creado) => ({ _id: id, tipo: 'hoja', residente_id: 'n', clase: 'Consulta', anio, creado });
+  const { hojas } = registrosDesdeDocs({ hoja: [hoja('a', '', '1'), hoja('b', '2019', '3'), hoja('c', '2022', '2'), hoja('d', '2019', '1')] });
+  assert.deepEqual(hojas.map(h => h.id), ['c', 'd', 'b', 'a']);
+  assert.deepEqual(['Consulta', 'Operación', 'Hospitalización', 'Análisis', 'Otro'].map(clase => temaDeHoja({ clase })), ['consultas', 'operaciones', 'operaciones', 'hojas', 'hojas']);
+  assert.deepEqual([temaDeVisita({ clases: ['Emergencia'] }), temaDeVisita({ clases: ['Emergencia', 'Hospitalización'] })], ['consultas', 'operaciones']);
+});
+
+test('hace cuanto dieron la hoja de referencia', () => {
+  const hoy = new Date(2026, 11, 23);
+  assert.deepEqual(['2026-12-23', '2026-12-22', '2026-12-12', '2026-09-20', '2023-12-01'].map(f => haceCuanto(f, hoy)), ['hoy', 'hace 1 día', 'hace 11 días', 'hace 3 meses', 'hace 3 años']);
+});
+
+test('la foto del DNI no sale entre las hojas antiguas', () => {
+  const r = registrosDesdeDocs({ hoja: [{ _id: 'a', clase: 'DNI', anio: '', creado: '1' }, { _id: 'b', clase: 'Consulta', anio: '', creado: '2' }] });
+  assert.deepEqual([r.hojas.map(h => h.id), r.fotosDni.map(h => h.id)], [['b'], ['a']]);
 });

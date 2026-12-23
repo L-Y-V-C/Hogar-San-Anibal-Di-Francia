@@ -121,6 +121,9 @@ export function residenteDesdeDoc(doc) {
   };
 }
 
+// el que se agrego desde el historial clinico empieza sin ninguna
+export const tieneTallas = r => Boolean(r.polo || r.pantalon || r.calzado);
+
 // por casa y luego por nombre
 export const ordenResidentes = (a, b) => a.casa.localeCompare(b.casa) || nombreCompleto(a).localeCompare(nombreCompleto(b));
 

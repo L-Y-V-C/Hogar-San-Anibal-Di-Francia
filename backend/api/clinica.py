@@ -1,20 +1,24 @@
 """Historial clínico: la ficha de cada niño y sus registros (consultas, signos, medicamentos, episodios y citas).
 
-El niño vive en casa_residentes (Ropería > Tallas). Aquí solo van sus datos médicos,
-en otra base (casa_clinica) y solo para administradores.
+El niño vive en casa_residentes (la misma lista de Ropería > Tallas). Aquí solo van sus datos médicos,
+en otra base (casa_clinica) y solo para quien puede verlos (VeClinico).
 """
+import json
 import logging
 import math
 import re
+import uuid
 from datetime import date
 
+from django.http import HttpResponse
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .authentication import IsAdminRole
+from .authentication import VeClinico
 from .couchdb_service import (
-    _find_todos, create_document, delete_document, get_document_by_id, get_documents_by_type, update_document,
+    _find_todos, create_document, delete_document, get_document_by_id, get_documents_by_type, leer_adjunto, update_document,
 )
+from .respaldo import paginas_de
 from .movimientos import _ahora, _hoy
 
 logger = logging.getLogger(__name__)
@@ -47,6 +51,11 @@ SIGNOS = {
     'respiratoria': ('La frecuencia respiratoria', 5, 100), 'sistolica': ('La presión sistólica', 40, 260),
     'diastolica': ('La presión diastólica', 20, 180), 'cardiaca': ('La frecuencia cardiaca', 20, 250), 'saturacion': ('La saturación', 50, 100),
 }
+CLASES_HOJA = ('Consulta', 'Análisis', 'Receta', 'Operación', 'Hospitalización', 'Otro', 'DNI')
+CON_ARCHIVOS = ('hoja', 'referencia', 'visita')
+MAX_PAGINAS = 20
+MAX_ARCHIVO = 10 * 1024 * 1024
+MAX_JUNTOS = 25 * 1024 * 1024
 CLASES_EPISODIO = ('Convulsión', 'Espasmo', 'Ausencia', 'Otro')
 CLASES_ATENCION = ('Consulta', 'Emergencia', 'Operación', 'Hospitalización')
 ESTADOS_CITA = ('pendiente', 'atendida', 'cancelada')
@@ -184,7 +193,7 @@ def _ficha_desde(datos):
 
 
 class FichasView(APIView):
-    permission_classes = [IsAdminRole]
+    permission_classes = [VeClinico]
 
     def get(self, request):
         data, status = get_documents_by_type('ficha')
@@ -197,7 +206,7 @@ class FichasView(APIView):
 class FichaView(APIView):
     """PUT crea o cambia la ficha de un niño. Manda el _rev que vio (vacío si es nueva):
     si otra persona la guardó antes, responde 409 y no se pisa nada."""
-    permission_classes = [IsAdminRole]
+    permission_classes = [VeClinico]
 
     def put(self, request, residente_id):
         if not isinstance(request.data, dict):
@@ -248,7 +257,7 @@ CAMPOS = {
     'fecha': 'Fecha', 'hora': 'Hora', 'doctor': 'Doctor/a', 'especialidad': 'Especialidad', 'motivo': 'Motivo', 'signos': 'Signos vitales', 'examen': 'Examen',
     'medicamentos': 'Medicamentos recetados', 'estudios': 'Estudios', 'indicaciones': 'Indicaciones', 'nombre': 'Nombre', 'dosis': 'Dosis',
     'frecuencia': 'Cada cuánto', 'desde': 'Desde', 'hasta': 'Lo dejó el', 'nota': 'Nota', 'clase': 'Qué fue', 'clases': 'Qué fue', 'minutos': 'Duración (minutos)',
-    'lugar': 'Lugar', 'acompanante': 'Quién lo llevó', 'salida': 'Salió del hospital', 'descripcion': 'Qué pasó', 'accion': 'Qué se hizo', 'estado': 'Estado',
+    'anio': 'Año', 'detalle': 'Detalle', 'lugar': 'Lugar', 'acompanante': 'Quién lo llevó', 'salida': 'Salió del hospital', 'testigo': 'Quién lo vio', 'descripcion': 'Qué pasó', 'accion': 'Qué se hizo', 'estado': 'Estado',
 }
 
 
@@ -316,6 +325,12 @@ def _que_es(doc):
     tipo = doc.get('tipo')
     if tipo == 'episodio':
         return doc.get('clase') or 'Episodio'
+    if tipo == 'referencia':
+        return f"Hoja de referencia: {doc['especialidad']}"
+    if tipo == 'hoja' and doc['clase'] == 'DNI':
+        return 'Foto del DNI'
+    if tipo == 'hoja':
+        return ' · '.join(x for x in (f"Hoja: {doc['clase']}", doc.get('anio'), doc.get('detalle')) if x)
     nombre = {'visita': ', '.join(doc.get('clases') or []) or 'Consulta', 'signos': 'Signos vitales', 'medicamento': 'Medicamento', 'cita': 'Cita'}.get(tipo, 'Ficha')
     detalle = doc.get('nombre') if tipo == 'medicamento' else doc.get('motivo')
     return f'{nombre}: {detalle}' if detalle else nombre
@@ -333,7 +348,7 @@ def _anotar(quien, accion, doc, cambios=(), que=None):
 
 class CambiosView(APIView):
     """Quién agregó, cambió o borró algo, de todos los niños: lo más nuevo primero."""
-    permission_classes = [IsAdminRole]
+    permission_classes = [VeClinico]
 
     def get(self, request):
         docs, status = get_documents_by_type('cambio_clinico')
@@ -437,8 +452,8 @@ def _visita_desde(d):
         'lugar': _linea(d.get('lugar'), 60, 'El lugar'),
         'acompanante': _linea(d.get('acompanante'), 60, 'Quién lo llevó'),
         'hora': '' if solo_anio else _hora(d.get('hora')),
-        # en una emergencia o una operación puede no saberse
-        'doctor': _linea(d.get('doctor'), 60, 'El nombre del doctor', obligatorio=clases == ['Consulta']),
+        # en una emergencia, una operación o algo de hace años puede no saberse
+        'doctor': _linea(d.get('doctor'), 60, 'El nombre del doctor', obligatorio=clases == ['Consulta'] and not solo_anio),
         'especialidad': _linea(d.get('especialidad'), 60, 'La especialidad'),
         'motivo': _linea(d.get('motivo'), 120, 'El motivo', obligatorio=True),
         'examen': _texto(d.get('examen'), LARGO_TEXTO, 'El examen'),
@@ -467,6 +482,7 @@ def _episodio_desde(d):
         'fecha': _fecha_dicha(d.get('fecha'), 'La fecha'), 'hora': _hora(d.get('hora')), 'clase': d['clase'],
         # con dos decimales: puede durar segundos
         'minutos': _numero(d.get('minutos'), 'La duración', 0, 1440, 2),
+        'testigo': _linea(d.get('testigo'), 60, 'Quién lo vio'),
         'descripcion': _texto(d.get('descripcion'), LARGO_TEXTO, 'La descripción'),
         'accion': _texto(d.get('accion'), LARGO_TEXTO, 'Lo que se hizo'),
     }
@@ -484,7 +500,69 @@ def _cita_desde(d):
     }
 
 
-TIPOS = {'visita': _visita_desde, 'signos': _signos_desde, 'medicamento': _medicamento_desde, 'episodio': _episodio_desde, 'cita': _cita_desde}
+def _hoja_desde(d):
+    """Una hoja de papel guardada como foto o PDF; el archivo va aparte."""
+    anio = str(d.get('anio') or '')
+    if anio and not (re.fullmatch(r'[0-9]{4}', anio) and 1950 <= int(anio) <= _hoy().year):
+        raise DatoInvalido('El año no es válido')
+    if d.get('clase') not in CLASES_HOJA:
+        raise DatoInvalido('Elige qué es la hoja')
+    return {'clase': d['clase'], 'anio': anio, 'detalle': _linea(d.get('detalle'), 120, 'El detalle')}
+
+
+def _referencia_desde(d):
+    """La hoja de referencia: a qué especialidad y hospital, y cuándo la dieron."""
+    return {'especialidad': _linea(d.get('especialidad'), 60, 'La especialidad', obligatorio=True), 'lugar': _linea(d.get('lugar'), 60, 'El hospital', obligatorio=True),
+            'fecha': _fecha_dicha(d.get('fecha'), 'La fecha')}
+
+
+def _datos_de(request):
+    """Lo que se mandó. Con fotos, los campos vienen juntos en 'datos', como JSON."""
+    d = request.data
+    if isinstance(d, dict) and isinstance(d.get('datos'), str):
+        try:
+            return json.loads(d['datos'])
+        except ValueError:
+            return None
+    return d
+
+
+def _archivos_de(request, tipo):
+    """{id: (tipo, bytes)} de los archivos que se subieron. El tipo sale del contenido, no del nombre.
+    Los de la receta llevan 'receta-' en su id."""
+    campos = {'archivos': '', 'recetas': 'receta-'} if tipo == 'visita' else {'archivos': ''} if tipo in CON_ARCHIVOS else {}
+    subidos = [(antes, a) for campo, antes in campos.items() for a in request.FILES.getlist(campo)]
+    if len(subidos) > MAX_PAGINAS:
+        raise DatoInvalido(f'Puedes poner hasta {MAX_PAGINAS} archivos')
+    if any(a.size > MAX_ARCHIVO for _, a in subidos):
+        raise DatoInvalido('Un archivo pesa más de 10 MB')
+    if sum(a.size for _, a in subidos) > MAX_JUNTOS:
+        raise DatoInvalido('Son muy pesados para subirlos juntos: guarda unos y agrega el resto después')
+    archivos = {}
+    for antes, subido in subidos:
+        datos = subido.read()
+        tipos = [t for t, es in (
+            ('image/jpeg', datos.startswith(b'\xff\xd8\xff')), ('image/png', datos.startswith(b'\x89PNG\r\n\x1a\n')),
+            ('image/webp', datos[:4] == b'RIFF' and datos[8:12] == b'WEBP'), ('application/pdf', datos.startswith(b'%PDF-'))) if es]
+        if not tipos:
+            raise DatoInvalido('Solo se pueden guardar fotos o PDF')
+        archivos[antes + uuid.uuid4().hex[:12]] = (tipos[0], datos)
+    return archivos
+
+
+def _con_paginas(tipo, doc, quedan, archivos):
+    """Las páginas de una hoja: las que ya tenía y las nuevas. Una hoja sin ninguna no sirve."""
+    if tipo not in CON_ARCHIVOS:
+        return doc
+    paginas = [*quedan, *({'id': i, 'tipo': t} for i, (t, _) in archivos.items())]
+    if tipo == 'hoja' and not paginas:
+        raise DatoInvalido('Falta la foto o el PDF')
+    if len(paginas) > MAX_PAGINAS:
+        raise DatoInvalido(f'Puedes poner hasta {MAX_PAGINAS} archivos')
+    return {**{k: v for k, v in doc.items() if k not in ('archivo', 'archivoId')}, 'paginas': paginas}
+
+
+TIPOS = {'visita': _visita_desde, 'signos': _signos_desde, 'medicamento': _medicamento_desde, 'episodio': _episodio_desde, 'cita': _cita_desde, 'hoja': _hoja_desde, 'referencia': _referencia_desde}
 
 
 def _con_cambio(antes, despues, fecha, quien, doctor='', motivo=''):
@@ -554,7 +632,7 @@ def _atender(cita_id, residente_id):
 
 class NinoClinicoView(APIView):
     """Todos los registros de un niño."""
-    permission_classes = [IsAdminRole]
+    permission_classes = [VeClinico]
 
     def get(self, request, residente_id):
         docs, status = _find_todos('ficha', {'residente_id': residente_id})
@@ -565,7 +643,7 @@ class NinoClinicoView(APIView):
 
 
 class CitasView(APIView):
-    permission_classes = [IsAdminRole]
+    permission_classes = [VeClinico]
 
     def get(self, request):
         data, status = get_documents_by_type('cita')
@@ -574,7 +652,7 @@ class CitasView(APIView):
 
 class MedicamentosView(APIView):
     """Los medicamentos de todos los niños, para el Excel."""
-    permission_classes = [IsAdminRole]
+    permission_classes = [VeClinico]
 
     def get(self, request):
         data, status = get_documents_by_type('medicamento')
@@ -593,14 +671,16 @@ def _guardado(data, status, doc, extra=None, codigo=200):
 
 class RegistrosView(APIView):
     """POST crea un registro de un niño (residente_id)."""
-    permission_classes = [IsAdminRole]
+    permission_classes = [VeClinico]
 
     def post(self, request, tipo):
-        d = request.data
+        d = _datos_de(request)
         if tipo not in TIPOS or not isinstance(d, dict):
             return Response({'error': 'Datos no válidos'}, status=400)
         try:
             doc = TIPOS[tipo](d)
+            archivos = _archivos_de(request, tipo)
+            doc = _con_paginas(tipo, doc, [], archivos)
             # la próxima cita se revisa antes de guardar la consulta
             proxima = _cita_desde({**d['proxima'], 'estado': 'pendiente'}) if tipo == 'visita' and isinstance(d.get('proxima'), dict) else None
         except DatoInvalido as e:
@@ -617,7 +697,7 @@ class RegistrosView(APIView):
         doc.update(tipo=tipo, **comun)
         if tipo == 'medicamento':
             doc['cambios'] = []
-        data, status = create_document(doc)
+        data, status = create_document(doc, adjuntos=archivos)
         if status == 404:
             return Response({'error': 'Falta preparar la base de datos: corre "python manage.py setup_couch"'}, status=503)
         if status in (200, 201):
@@ -636,16 +716,30 @@ class RegistrosView(APIView):
         return _guardado(data, status, doc, {'faltan': faltan}, codigo=201)
 
 
+class ArchivoView(APIView):
+    """La foto o el PDF de una hoja, una referencia o una atención."""
+    permission_classes = [VeClinico]
+
+    def get(self, request, tipo, doc_id, pagina):
+        doc, status = get_document_by_id(doc_id, tipo) if tipo in CON_ARCHIVOS else (None, 404)
+        clase = next((p['tipo'] for p in paginas_de(doc) if p['id'] == pagina), None) if status == 200 else None
+        datos, status = leer_adjunto(doc_id, tipo, pagina) if clase else (None, 404 if status == 200 else status)
+        if status != 200:
+            return Response({'error': 'No se encontró el archivo' if status in (400, 404) else 'No se pudo leer el archivo'}, status=404 if status in (400, 404) else 503)
+        return HttpResponse(datos, content_type=clase, headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
+
+
 class RegistroView(APIView):
     """PUT cambia un registro y DELETE lo borra; los dos con el _rev que se vio."""
-    permission_classes = [IsAdminRole]
+    permission_classes = [VeClinico]
 
     def put(self, request, tipo, doc_id):
-        d = request.data
+        d = _datos_de(request)
         if tipo not in TIPOS or not isinstance(d, dict) or not d.get('_rev'):
             return Response({'error': 'Datos no válidos'}, status=400)
         try:
             doc = TIPOS[tipo](d)
+            archivos = _archivos_de(request, tipo)
         except DatoInvalido as e:
             return Response({'error': str(e)}, status=400)
         actual, status = get_document_by_id(doc_id, tipo)
@@ -653,6 +747,11 @@ class RegistroView(APIView):
             return _guardado(actual, status, doc)
         quien = getattr(request.user, 'nombre', '')
         nuevo = {**_limpio(actual), **doc, 'actualizado': _ahora().isoformat(), 'actualizadoPor': quien}
+        quitar = [x for x in str(d.get('quitar') or '').split(',') if x] if tipo in CON_ARCHIVOS else []
+        try:
+            nuevo = _con_paginas(tipo, nuevo, [p for p in paginas_de(actual) if p['id'] not in quitar], archivos)
+        except DatoInvalido as e:
+            return Response({'error': str(e)}, status=400)
         # editar solo corrige; el cambio de dosis viene aparte
         cambio = d.get('cambio') if tipo == 'medicamento' else None
         if cambio is not None:
@@ -660,8 +759,8 @@ class RegistroView(APIView):
                 nuevo['cambios'] = _cambiar_dosis(actual, doc, cambio, quien)
             except DatoInvalido as e:
                 return Response({'error': str(e)}, status=400)
-        data, status = update_document(doc_id, nuevo, str(d['_rev']), tipo)
-        cambios = _diferencias(actual, nuevo)
+        data, status = update_document(doc_id, nuevo, str(d['_rev']), tipo, adjuntos=archivos, quitar=quitar)
+        cambios = _diferencias(actual, nuevo) + ([{'campo': 'Fotos'}] if archivos or quitar else [])
         if status in (200, 201) and cambios:
             if cambio is not None:
                 _anotar(quien, 'cambió', {**nuevo, 'fecha': nuevo['cambios'][-1]['fecha']}, cambios, f"Dosis de {nuevo['nombre']}")

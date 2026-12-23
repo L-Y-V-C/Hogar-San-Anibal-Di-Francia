@@ -3,6 +3,7 @@
 Las pruebas nunca tocan la CouchDB real: se reemplaza session.request de couchdb_service
 por esta clase, que responde como CouchDB (409 si el _rev no coincide, _find con bookmark, etc.).
 """
+import base64
 import itertools
 import json as json_modulo
 import uuid
@@ -28,6 +29,10 @@ class Respuesta:
         self.status_code = status
         self.text = str(data)
 
+    @property
+    def content(self):
+        return self._data if isinstance(self._data, bytes) else b''
+
     def json(self):
         return deepcopy(self._data)
 
@@ -44,6 +49,8 @@ class CouchFalsa:
         # conflictos de mentira: los proximos N PUT a esa base responden 409
         self.conflictos = {}
         self.llamadas = []
+        # los archivos van aparte: en el documento queda solo su resumen, como en CouchDB
+        self.archivos = {}
 
     def _rev(self):
         return f'{next(self._revs)}-{uuid.uuid4().hex[:8]}'
@@ -106,6 +113,9 @@ class CouchFalsa:
             return Respuesta(hechos, 201)
         if method == 'POST' and doc_id is None:
             return self._guardar(base, nombre, uuid.uuid4().hex, json)
+        if method == 'GET' and len(partes) == 3:
+            datos = self.archivos.get((nombre, doc_id, partes[2]))
+            return Respuesta(datos, 200) if datos is not None and doc_id in base else Respuesta({'error': 'not_found'}, 404)
         if method == 'GET':
             doc = base.get(doc_id)
             return Respuesta(doc, 200) if doc else Respuesta({'error': 'not_found'}, 404)
@@ -131,6 +141,15 @@ class CouchFalsa:
         if not actual and json.get('_rev'):
             return Respuesta({'error': 'conflict'}, 409)
         doc = {**deepcopy(json), '_id': doc_id, '_rev': self._rev()}
+        archivos = doc.get('_attachments', {})
+        for nombre_archivo, archivo in archivos.items():
+            if 'data' in archivo:
+                self.archivos[nombre, doc_id, nombre_archivo] = base64.b64decode(archivo.pop('data'))
+                archivo['stub'] = True
+            elif (nombre, doc_id, nombre_archivo) not in self.archivos:
+                return Respuesta({'error': 'missing_stub'}, 412)
+        for clave in [k for k in self.archivos if k[:2] == (nombre, doc_id) and k[2] not in archivos]:
+            del self.archivos[clave]
         base[doc_id] = doc
         return Respuesta({'ok': True, 'id': doc_id, 'rev': doc['_rev']}, 201)
 

@@ -216,6 +216,12 @@ export const editarResidenteAPI = async (id, residente) => {
   return response.data;
 };
 
+// solo { nombre, apellidos, casa }: las tallas no se tocan
+export const corregirResidenteAPI = async (id, datos) => {
+  const response = await api.patch(`residentes/${encodeURIComponent(id)}/`, datos);
+  return response.data;
+};
+
 export const borrarResidenteAPI = async (id, rev) => {
   const response = await api.delete(`residentes/${encodeURIComponent(id)}/`, { params: { _rev: rev } });
   return response.data;
@@ -266,9 +272,24 @@ export const getCambiosClinicosAPI = async () => {
   return response.data;
 };
 
-// tipo: visita, signos, medicamento, episodio o cita; con id cambia el que ya existe
-export const guardarRegistroAPI = async (tipo, datos, id = null) => {
-  const response = id ? await api.put(`clinica/registros/${tipo}/${id}/`, datos) : await api.post(`clinica/registros/${tipo}/`, datos);
+// tipo: visita, signos, medicamento, episodio, cita, hoja o referencia; con id cambia el que ya existe. archivos: sus fotos o PDF; recetas: los de la receta
+export const guardarRegistroAPI = async (tipo, datos, id = null, archivos = [], recetas = []) => {
+  let cuerpo = datos;
+  const conArchivos = archivos.length + recetas.length > 0;
+  if (conArchivos) {
+    cuerpo = new FormData();
+    cuerpo.append('datos', JSON.stringify(datos));
+    for (const a of archivos) cuerpo.append('archivos', a, a.name ?? 'hoja.jpg');
+    for (const a of recetas) cuerpo.append('recetas', a, a.name ?? 'receta.jpg');
+  }
+  const opciones = conArchivos ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined;
+  const response = id ? await api.put(`clinica/registros/${tipo}/${id}/`, cuerpo, opciones) : await api.post(`clinica/registros/${tipo}/`, cuerpo, opciones);
+  return response.data;
+};
+
+// la foto o el PDF de una hoja, una referencia o una atencion
+export const getArchivoAPI = async (tipo, id, pagina) => {
+  const response = await api.get(`clinica/archivos/${tipo}/${encodeURIComponent(id)}/${pagina}/`, { responseType: 'blob' });
   return response.data;
 };
 

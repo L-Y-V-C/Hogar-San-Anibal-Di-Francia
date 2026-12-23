@@ -1,7 +1,10 @@
 """Historial clínico: la ficha de cada niño."""
+import json
 from datetime import timedelta
 
-from api import clinica
+from django.core.files.uploadedfile import SimpleUploadedFile
+
+from api import clinica, couchdb_service
 from api.movimientos import _hoy
 
 from .base import PruebaAPI
@@ -47,6 +50,26 @@ class FichaTests(PruebaAPI):
         self.salir()
         self.assertEqual(self.client.get('/api/clinica/fichas/').status_code, 401)
         self.assertEqual(self.guardar().status_code, 401)
+
+    def test_areas_que_ven_el_historial(self):
+        for n, (area, ve) in enumerate((('Dirección', True), ('Asistencia social', True), ('Medicina', True), ('Cocina', False), ('', False))):
+            cuenta = self.crear_usuario(f'cuenta{n}', 'Usuario', area=area)
+            self.entrar_como(cuenta)
+            for ruta in ('fichas', 'citas', 'medicamentos', 'cambios', f"ninos/{self.nino['_id']}"):
+                self.assertEqual(self.client.get(f'/api/clinica/{ruta}/').status_code, 200 if ve else 403, (area, ruta))
+            r = self.client.post('/api/clinica/registros/signos/', {'residente_id': self.nino['_id'], 'fecha': _hoy().isoformat(), 'signos': {'peso': 30}}, format='json')
+            self.assertEqual(r.status_code, 201 if ve else 403, area)
+            # las cuentas siguen siendo solo del administrador: nadie se pone su propia area
+            self.assertEqual(self.client.put(f"/api/usuarios/{cuenta['_id']}/", {'area': 'Medicina'}, format='json').status_code, 403)
+
+    def test_al_cambiar_de_area_pierde_el_acceso(self):
+        cuenta = self.crear_usuario('ana', 'Usuario', area='Medicina')
+        self.entrar_como(cuenta)
+        self.assertEqual(self.client.get('/api/clinica/fichas/').status_code, 200)
+        self.entrar_como(self.admin)
+        self.assertEqual(self.client.put(f"/api/usuarios/{cuenta['_id']}/", {'area': 'Cocina'}, format='json').status_code, 200)
+        self.entrar_como(cuenta)
+        self.assertEqual(self.client.get('/api/clinica/fichas/').status_code, 403)
 
     def test_no_pisa_el_cambio_de_otra_persona(self):
         rev = self.guardar(notas='Uno').data['_rev']
@@ -177,7 +200,8 @@ class RegistrosTests(PruebaAPI):
         self.assertEqual(self.client.delete(f"{ruta}?_rev={v['_rev']}").status_code, 409)
         self.assertEqual(self.client.delete(f"{ruta}?_rev={self.couch.leer('visita', v['_id'])['_rev']}").status_code, 200)
         # un registro no se cambia como si fuera de otro tipo
-        e = self.crear('episodio', clase='Espasmo').data
+        e = self.crear('episodio', clase='Espasmo', testigo='Hna. Rosa').data
+        self.assertEqual(self.couch.leer('episodio', e['_id'])['testigo'], 'Hna. Rosa')
         self.assertEqual(self.cambiar(e, 'cita', motivo='x', clase='Consulta').status_code, 404)
 
     def test_datos_no_validos(self):
@@ -280,3 +304,127 @@ class RegistrosTests(PruebaAPI):
         v = self.visita(clases=['Emergencia'], motivo='Fiebre').data
         self.assertEqual(self.cambiar(v, 'visita', clases=['Emergencia', 'Hospitalización']).status_code, 200)
         self.assertEqual(self.client.get('/api/clinica/cambios/').data[0]['cambios'], [{'campo': 'Qué fue', 'antes': 'Emergencia', 'ahora': 'Emergencia, Hospitalización'}])
+
+
+JPG = b'\xff\xd8\xff\xe0' + b'foto' * 50
+
+
+class HojasTests(PruebaAPI):
+    def setUp(self):
+        super().setUp()
+        self.nino = self.couch.poner('residente', {'_id': 'residente:angelitos:mateo-quispe', 'nombre': 'Mateo', 'apellidos': 'Quispe', 'casa': 'Angelitos'})
+        self.entrar_como(self.admin)
+
+    def subir(self, contenido=JPG, **datos):
+        archivo = {} if contenido is None else {'archivos': [SimpleUploadedFile('hoja.jpg', c, 'image/jpeg') for c in (contenido if isinstance(contenido, list) else [contenido])]}
+        return self.client.post('/api/clinica/registros/hoja/', {'residente_id': self.nino['_id'], 'clase': 'Análisis', 'anio': '2019', **archivo, **datos}, format='multipart')
+
+    def editar(self, doc, **datos):
+        return self.client.put(f"/api/clinica/registros/hoja/{doc['_id']}/", {'_rev': doc['_rev'], 'clase': 'Análisis', 'anio': '2019', **datos}, format='multipart')
+
+    def ver(self, doc, n=0):
+        pagina = (doc.get('paginas') or [{'id': 'archivo'}])[n]['id']
+        return self.client.get(f"/api/clinica/archivos/{doc.get('tipo', 'hoja')}/{doc['_id']}/{pagina}/")
+
+    def test_se_guarda_y_se_ve_igual(self):
+        r = self.subir(detalle='Sangre')
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual((r.data['clase'], r.data['anio'], r.data['detalle'], r.data['paginas'][0]['tipo']), ('Análisis', '2019', 'Sangre', 'image/jpeg'))
+        foto = self.ver(r.data)
+        self.assertEqual((foto.status_code, foto['Content-Type'], foto.content), (200, 'image/jpeg', JPG))
+        self.assertEqual(foto['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(len(self.client.get(f"/api/clinica/ninos/{self.nino['_id']}/").data['hoja']), 1)
+        self.assertEqual(self.couch.todos('cambio_clinico')[0]['que'], 'Hoja: Análisis · 2019 · Sangre')
+
+    def test_editar_no_pierde_la_foto(self):
+        doc = self.subir().data
+        r = self.client.put(f"/api/clinica/registros/hoja/{doc['_id']}/", {'_rev': doc['_rev'], 'clase': 'Receta', 'anio': '', 'detalle': ''}, format='json')
+        self.assertEqual((r.status_code, r.data['clase'], r.data['anio']), (200, 'Receta', ''))
+        self.assertEqual(self.ver(doc).content, JPG)
+
+    def test_varias_paginas_son_una_sola_hoja(self):
+        doc = self.subir([JPG, b'%PDF-1.4 dos', JPG + b'tres']).data
+        self.assertEqual(len(self.couch.todos('hoja')), 1)
+        self.assertEqual(len(self.couch.todos('cambio_clinico')), 1)
+        self.assertEqual([(self.ver(doc, n).content, self.ver(doc, n)['Content-Type']) for n in range(3)],
+                         [(JPG, 'image/jpeg'), (b'%PDF-1.4 dos', 'application/pdf'), (JPG + b'tres', 'image/jpeg')])
+        # se quita una y se agrega otra
+        r = self.editar(doc, quitar=doc['paginas'][0]['id'], archivos=SimpleUploadedFile('x.pdf', b'%PDF-1.4 nueva'))
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual([self.ver(r.data, n).content for n in range(3)], [b'%PDF-1.4 dos', JPG + b'tres', b'%PDF-1.4 nueva'])
+        self.assertEqual(self.ver(doc, 0).status_code, 404)
+        self.assertEqual([c['cambios'] for c in self.couch.todos('cambio_clinico') if c['accion'] == 'cambió'], [[{'campo': 'Fotos'}]])
+        self.assertEqual(self.subir([JPG] * (clinica.MAX_PAGINAS + 1)).status_code, 400)
+
+    def test_no_se_puede_quedar_sin_ninguna(self):
+        doc = self.subir().data
+        self.assertEqual(self.editar(doc, quitar=doc['paginas'][0]['id']).status_code, 400)
+        self.assertEqual(self.ver(doc).content, JPG)
+
+    def test_las_primeras_tenian_un_solo_archivo(self):
+        doc = couchdb_service.create_document({'tipo': 'hoja', 'residente_id': self.nino['_id'], 'clase': 'Análisis', 'anio': '2019', 'archivo': 'image/jpeg'}, adjuntos={'archivo': ('image/jpeg', JPG)})[0]
+        doc = {'_id': doc['id'], '_rev': doc['rev']}
+        self.assertEqual(self.ver(doc).content, JPG)
+        r = self.editar(doc, archivos=SimpleUploadedFile('x.pdf', b'%PDF-1.4 dos'))
+        self.assertEqual([self.ver(r.data, n).content for n in range(2)], [JPG, b'%PDF-1.4 dos'])
+        self.assertNotIn('archivo', self.couch.leer('hoja', doc['_id']))
+
+    def test_foto_del_dni(self):
+        self.assertEqual(self.subir(clase='DNI', anio='').status_code, 201)
+        self.assertEqual(self.couch.todos('cambio_clinico')[0]['que'], 'Foto del DNI')
+
+    def test_una_consulta_de_hace_anios_no_pide_doctor(self):
+        datos = {'residente_id': self.nino['_id'], 'clases': ['Consulta'], 'motivo': 'Control', 'fecha': '2019-01-01', 'doctor': ''}
+        self.assertEqual([self.client.post('/api/clinica/registros/visita/', {**datos, 'soloAnio': x}, format='json').status_code for x in (True, False)], [201, 400])
+
+    def test_una_atencion_puede_llevar_sus_fotos(self):
+        datos = {'residente_id': self.nino['_id'], 'clases': ['Operación'], 'motivo': 'Cadera', 'fecha': _hoy().isoformat(), 'signos': {'peso': 30}, 'medicamentos': [{'nombre': 'Paracetamol'}], 'activar': True}
+        ruta = '/api/clinica/registros/visita/'
+        foto = lambda: SimpleUploadedFile('x.jpg', JPG)
+        r = self.client.post(ruta, {'datos': json.dumps(datos), 'archivos': foto()}, format='multipart')
+        self.assertEqual((r.status_code, r.data.get('signos'), r.data.get('faltan')), (201, {'peso': 30}, []), r.data)
+        self.assertEqual((self.ver(r.data).content, len(self.couch.todos('medicamento'))), (JPG, 1))
+        con_receta = self.client.post(ruta, {'datos': json.dumps(datos), 'archivos': foto(), 'recetas': foto()}, format='multipart').data
+        self.assertEqual([p['id'].startswith('receta-') for p in con_receta['paginas']], [False, True])
+        self.assertEqual(self.ver(con_receta, 1).content, JPG)
+        # editarla sin tocar las fotos las deja
+        r = self.client.put(f"{ruta}{r.data['_id']}/", {**datos, 'motivo': 'Pie', '_rev': r.data['_rev']}, format='json')
+        self.assertEqual((r.status_code, self.ver(r.data).content), (200, JPG))
+        r = self.client.put(f"{ruta}{r.data['_id']}/", {**datos, '_rev': r.data['_rev'], 'quitar': r.data['paginas'][0]['id']}, format='json')
+        self.assertEqual((r.status_code, r.data['paginas']), (200, []))
+        for malo in ('{', '[]'):
+            self.assertEqual(self.client.post(ruta, {'datos': malo, 'archivos': foto()}, format='multipart').status_code, 400)
+
+    def test_hoja_de_referencia_con_foto_o_sin_ella(self):
+        datos = {'residente_id': self.nino['_id'], 'especialidad': 'Neurología', 'lugar': 'Hospital del Niño', 'fecha': _hoy().isoformat()}
+        ruta = '/api/clinica/registros/referencia/'
+        r = self.client.post(ruta, datos, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual((r.data['paginas'], self.ver(r.data).status_code), ([], 404))
+        r = self.client.put(f"{ruta}{r.data['_id']}/", {**datos, '_rev': r.data['_rev'], 'archivos': SimpleUploadedFile('x.jpg', JPG)}, format='multipart')
+        self.assertEqual((r.status_code, self.ver(r.data).content), (200, JPG))
+        for falta in ('especialidad', 'lugar', 'fecha'):
+            self.assertEqual(self.client.post(ruta, {**datos, falta: ''}, format='json').status_code, 400, falta)
+        self.assertEqual(self.client.post(ruta, {**datos, 'fecha': (_hoy() + timedelta(days=1)).isoformat()}, format='json').status_code, 400)
+
+    def test_borrar(self):
+        doc = self.subir().data
+        self.assertEqual(self.client.delete(f"/api/clinica/registros/hoja/{doc['_id']}/?_rev={doc['_rev']}").status_code, 200)
+        self.assertEqual(self.ver(doc).status_code, 404)
+
+    def test_no_validos(self):
+        for contenido, datos in ((None, {}), (b'<html><script>', {}), (b'', {}), (JPG, {'clase': 'Nada'}), (JPG, {'anio': '3000'}), (JPG, {'anio': '19'}), (JPG, {'detalle': 'x' * 121}),
+                                 (JPG + b'0' * clinica.MAX_ARCHIVO, {})):
+            self.assertEqual(self.subir(contenido, **datos).status_code, 400, datos)
+        self.assertEqual(self.couch.todos('hoja'), [])
+
+    def test_solo_quien_ve_el_historial(self):
+        doc = self.subir().data
+        self.entrar_como(self.usuario)
+        self.assertEqual((self.ver(doc).status_code, self.subir().status_code), (403, 403))
+        self.salir()
+        self.assertEqual(self.ver(doc).status_code, 401)
+
+    def test_no_abre_otros_registros(self):
+        self.assertEqual(self.ver(self.nino).status_code, 404)
+        self.assertEqual(self.client.get('/api/clinica/archivos/usuario/usuario:admin/archivo/').status_code, 404)

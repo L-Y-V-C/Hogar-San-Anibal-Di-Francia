@@ -1,7 +1,6 @@
-// Inicio: el administrador cambia entre los niños y el inventario; los demas ven solo el inventario
+// Inicio: quien ve el historial clinico cambia entre los niños y el inventario; los demas ven solo el inventario
 import { useEstado } from '../estado.js';
-import { usuario } from '../data/datos.js';
-import { cambiar } from '../acciones.js';
+import { cambiar, veClinico } from '../acciones.js';
 import { IconoCaja, IconoClinica } from '../assets/iconos.jsx';
 import { Encabezado } from '../components/Comunes.jsx';
 import { InicioClinico } from './InicioClinico.jsx';
@@ -14,7 +13,7 @@ const pestanas = [
 
 export function Inicio() {
   const { inicioVista } = useEstado();
-  if (usuario.rol !== 'Administrador') return <><Encabezado titulo="Inicio" /><InicioInventario /></>;
+  if (!veClinico()) return <><Encabezado titulo="Inicio" /><InicioInventario /></>;
   return (
     <>
       <Encabezado titulo="Inicio" />

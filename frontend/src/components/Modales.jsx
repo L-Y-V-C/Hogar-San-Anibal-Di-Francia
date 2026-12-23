@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { usuario } from '../data/datos.js';
 import { largos, decimalesDe, cantidadDe } from '../validacion.js';
-import { IconoDonadores, IconoUsuarios, IconoIngreso, IconoSalida, IconoProveedores, IconoCompradores, IconoRoperia } from '../assets/iconos.jsx';
+import { IconoDonadores, IconoUsuarios, IconoIngreso, IconoSalida, IconoProveedores, IconoCompradores, IconoRoperia, IconoClinica } from '../assets/iconos.jsx';
+import { agregarNino } from '../accionesClinica.js';
 import { estado } from '../estado.js';
 import {
   abrirModal, abrirProducto, abrirUsuario, esAdmin, opcionesActividad, productosParecidos,
@@ -386,6 +387,8 @@ function PrendaNino({ prenda, titulo, r, ejemplo, tipos, onAviso }) {
 
 // Ropería > Tallas: agregar o cambiar la talla de alguien
 export function ModalResidente({ modal }) {
+  // desde el historial clinico no se piden las tallas
+  const { clinico } = modal;
   const f = useFormulario();
   const r = estado.residentes.find(x => x.id === modal.residenteId);
   const [confirmarQuitar, setConfirmarQuitar] = useState(false);
@@ -402,8 +405,10 @@ export function ModalResidente({ modal }) {
 
   return (
     <Fondo>
-      <form className="modal" id="form-residente" ref={f.formulario} noValidate onSubmit={e => f.enviar(e, v => guardarResidente(modal, v))}>
-        <Cabecera codigo={<IconoRoperia />} color="rosa" titulo={r ? nombreCorto(r.nombre, r.apellidos) : 'Agregar a Tallas'} subtitulo={r ? `${r.casa} · cambiar tallas` : 'Su grupo y sus tallas'} />
+      <form className="modal" id="form-residente" ref={f.formulario} noValidate onSubmit={e => f.enviar(e, v => (clinico ? agregarNino : guardarResidente)(modal, v))}>
+        {clinico
+          ? <Cabecera codigo={<IconoClinica />} color="verde" titulo="Agregar niño" subtitulo="Después se abre su ficha para llenarla" />
+          : <Cabecera codigo={<IconoRoperia />} color="rosa" titulo={r ? nombreCorto(r.nombre, r.apellidos) : 'Agregar a Tallas'} subtitulo={r ? `${r.casa} · cambiar tallas` : 'Su grupo y sus tallas'} />}
         <div className="modal-cuerpo">
           {/* completos: en la app se ve el primer nombre y el primer apellido (Juan Quispe) */}
           <div className="dos-columnas">
@@ -420,6 +425,7 @@ export function ModalResidente({ modal }) {
             <label htmlFor="casa">GRUPO</label>
             <Desplegable id="casa" name="casa" valor={casa} onChange={setCasa} opciones={[['', 'Elige el grupo…'], ...casas.map(c => [c, c])]} />
           </div>
+          {!clinico && <>
           <PrendaNino prenda="polo" titulo="POLO" r={r} ejemplo="Ej. M" tipos={tiposPolo} onAviso={f.setError} />
           <PrendaNino prenda="pantalon" titulo="PANTALÓN" r={r} ejemplo="Ej. 30" tipos={tiposPantalon} onAviso={f.setError} />
           <PrendaNino prenda="calzado" titulo="CALZADO" r={r} ejemplo="Ej. 40" tipos={tiposCalzado} onAviso={f.setError} />
@@ -427,6 +433,7 @@ export function ModalResidente({ modal }) {
             <label htmlFor="nota">NOTA (OPCIONAL)</label>
             <input id="nota" name="nota" type="text" autoComplete="off" maxLength={largos.notaTalla} defaultValue={r?.nota} placeholder="Ej. es alérgico a la lana" />
           </div>
+          </>}
 
           {r && esAdmin() && (confirmarQuitar
             ? (

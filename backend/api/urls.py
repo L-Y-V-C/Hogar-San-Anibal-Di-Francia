@@ -1,5 +1,5 @@
 from django.urls import path
-from .clinica import CambiosView, CitasView, FichasView, FichaView, MedicamentosView, NinoClinicoView, RegistrosView, RegistroView
+from .clinica import ArchivoView, CambiosView, CitasView, FichasView, FichaView, MedicamentosView, NinoClinicoView, RegistrosView, RegistroView
 from .dictado import DictadoView, SaludView
 from .movimientos import RegistrarMovimientoView, UnirProductosView
 from .views import (
@@ -45,6 +45,7 @@ urlpatterns = [
     path('clinica/cambios/', CambiosView.as_view(), name='cambios-clinicos'),
     path('clinica/citas/', CitasView.as_view(), name='citas'),
     path('clinica/medicamentos/', MedicamentosView.as_view(), name='medicamentos'),
+    path('clinica/archivos/<str:tipo>/<str:doc_id>/<str:pagina>/', ArchivoView.as_view(), name='archivo'),
     path('clinica/registros/<str:tipo>/', RegistrosView.as_view(), name='registros'),
     path('clinica/registros/<str:tipo>/<str:doc_id>/', RegistroView.as_view(), name='registro'),
     path('residentes/<str:doc_id>/', ResidenteDetailView.as_view(), name='residente-detail'),

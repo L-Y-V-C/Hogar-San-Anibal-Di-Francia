@@ -79,7 +79,7 @@ export const medidaEntera = medida => ['unidades', 'tabletas', 'cápsulas'].incl
 // roles validos
 export const roles = ['Usuario', 'Administrador'];
 // areas donde trabaja cada cuenta; con "+ Otra área" se agregan mas (salen de las cuentas que ya las tienen)
-export const areasCuenta = ['Almacén', 'Cocina', 'Dirección', 'Limpieza', 'Medicina', 'Secretaría', 'Terapia', 'Voluntario'];
+export const areasCuenta = ['Almacén', 'Asistencia social', 'Cocina', 'Dirección', 'Limpieza', 'Medicina', 'Secretaría', 'Terapia', 'Voluntario'];
 
 // ---------- errores de validacion ----------
 // campo: el input que hay que marcar
@@ -694,7 +694,7 @@ export async function iniciarSesion(v) {
 }
 
 function entrar(cuenta) {
-  Object.assign(usuario, { id: cuenta.id, nombre: nombrePersona(cuenta.nombre), rol: cuenta.rol, iniciales: iniciales(cuenta.nombre) });
+  Object.assign(usuario, { id: cuenta.id, nombre: nombrePersona(cuenta.nombre), rol: cuenta.rol, area: cuenta.area ?? '', iniciales: iniciales(cuenta.nombre) });
   guardarSesion(cuenta);
 
   estado.seccion = 'Inicio';
@@ -722,7 +722,7 @@ export function salir() {
   }
   logout(); // Elimina tokens de localStorage
   guardarSesion(null); // Elimina usuario guardado
-  Object.assign(usuario, { id: null, nombre: '', iniciales: '', rol: '' });
+  Object.assign(usuario, { id: null, nombre: '', iniciales: '', rol: '', area: '' });
   // no deja los datos del anterior a la vista del siguiente
   Object.assign(estado, { ...Object.fromEntries(inventarios.map(i => [i.lista, []])), residentes: [], fichas: null, citas: null, clinica: clinicaVacia(), historial: [], donadores: [], proveedores: [], compradores: [], cuentas: [], lote: null });
   estado.modal = null;
@@ -732,6 +732,10 @@ export function salir() {
 export function esAdmin() {
   return usuario.rol === 'Administrador';
 }
+
+// el historial clinico: el administrador y estas areas (igual que en backend/api/authentication.py)
+const areasClinicas = ['direccion', 'asistencia social', 'medicina'];
+export const veClinico = () => esAdmin() || areasClinicas.includes(comparableArea(usuario.area));
 
 // menu lateral fijo o no (se guarda en el navegador)
 function leerMenuFijo() {
@@ -1619,7 +1623,8 @@ export async function guardarResidente(modal, v) {
   estado.residentes = [...estado.residentes.filter(r => r.id !== guardado.id), guardado].sort(ordenResidentes);
   estado.modal = null;
   const corto = nombreCorto(datos.nombre, datos.apellidos);
-  mostrarToast(modal.residenteId ? `Tallas de ${corto} guardadas` : `${corto} agregado a Tallas`);
+  mostrarToast(modal.residenteId ? `Tallas de ${corto} guardadas` : modal.clinico ? `${corto} agregado` : `${corto} agregado a Tallas`);
+  return guardado;
 }
 
 export async function quitarResidente(modal) {
@@ -2207,16 +2212,20 @@ async function refrescarMiCuenta() {
     guardarSesion({ ...sesion, usuario: suUsuario, area: yo.area ?? '' });
     refrescar();
   }
-  if (!cambioRol && nombrePersona(yo.nombre) === usuario.nombre) return false;
-  Object.assign(usuario, { nombre: nombrePersona(yo.nombre), rol: yo.rol, iniciales: iniciales(yo.nombre) });
+  const cambioArea = (yo.area ?? '') !== usuario.area;
+  if (!cambioRol && !cambioArea && nombrePersona(yo.nombre) === usuario.nombre) return false;
+  Object.assign(usuario, { nombre: nombrePersona(yo.nombre), rol: yo.rol, area: yo.area ?? '', iniciales: iniciales(yo.nombre) });
   guardarSesion({ ...leerSesion(), id: yo.id, nombre: yo.nombre, usuario: yo.usuario, rol: yo.rol });
   if (cambioRol && !esAdmin()) {
-    // ya no puede ver las cuentas ni las fichas
+    // ya no puede ver las cuentas
     estado.cuentas = [];
+    if (['panel-actividad', 'usuario'].includes(estado.modal?.tipo)) estado.modal = null;
+  }
+  if (!veClinico()) {
     estado.fichas = null;
     estado.citas = null;
     estado.clinica = clinicaVacia();
-    if (['panel-actividad', 'usuario'].includes(estado.modal?.tipo) || estado.modal?.clinico) estado.modal = null;
+    if (estado.modal?.clinico) estado.modal = null;
   }
   if (cambioRol) mostrarToast(`Tu rol cambió: ahora eres ${yo.rol}`);
   refrescar();
@@ -2915,8 +2924,8 @@ export async function cargarDatosDesdeDB({ silencioso = false, aplicar = () => t
       getCompradoresAPI(),
       getResidentesAPI(),
       getMinimosRoperiaAPI(),
-      esAdmin() ? getFichasAPI() : Promise.resolve(null),
-      esAdmin() ? getCitasAPI() : Promise.resolve(null),
+      veClinico() ? getFichasAPI() : Promise.resolve(null),
+      veClinico() ? getCitasAPI() : Promise.resolve(null),
     ]);
 
     // si algo falla se avisa (lo que no cargo queda como estaba)

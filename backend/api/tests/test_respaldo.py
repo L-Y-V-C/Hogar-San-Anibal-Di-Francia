@@ -11,7 +11,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase, override_settings
 
-from api import respaldo
+from api import couchdb_service, respaldo
 from api.management.commands.autorizar_drive import leer_credenciales
 from api.respaldo import ZONA, ErrorRespaldo, fecha_de, nombre_respaldo, que_borrar
 
@@ -80,17 +80,29 @@ class DriveFalso:
         self.archivos = DriveFalso.iniciales[:]
         self.subidos = []
         self.borrados = []
+        self.hojas_subidas = 0
 
     def carpeta(self, nombre):
+        if nombre.endswith(' - hojas'):
+            return 'hojas'
         self.nombre_carpeta = nombre
         return 'carpeta1'
 
-    def subir(self, nombre, contenido, carpeta_id):
+    def subir(self, nombre, contenido, carpeta_id, tipo='application/gzip'):
+        if carpeta_id == 'hojas':
+            DriveFalso.hojas[nombre] = (contenido, tipo)
+            self.hojas_subidas += 1
+            return {'id': nombre}
         self.subidos.append((nombre, contenido, carpeta_id))
         self.archivos.append({'id': f'nuevo{len(self.subidos)}', 'name': nombre})
         return {'id': f'nuevo{len(self.subidos)}'}
 
+    def bajar(self, archivo_id):
+        return DriveFalso.hojas[archivo_id][0]
+
     def listar(self, carpeta_id):
+        if carpeta_id == 'hojas':
+            return [{'id': n, 'name': n} for n in DriveFalso.hojas]
         return self.archivos[:]
 
     def borrar(self, archivo_id):
@@ -105,6 +117,7 @@ class RespaldoDriveTests(PruebaAPI):
     def setUp(self):
         super().setUp()
         DriveFalso.iniciales = []
+        DriveFalso.hojas = {}
         self.drives = []
         crear = lambda token: self.drives.append(DriveFalso(token)) or self.drives[-1]
         for objetivo, valor in (('token_acceso', mock.Mock(return_value='acceso')), ('Drive', crear)):
@@ -130,6 +143,26 @@ class RespaldoDriveTests(PruebaAPI):
         self.assertIn('usuario:admin', {d['_id'] for d in docs})
         self.assertTrue(all('_rev' not in d for d in docs))
         self.assertIn('Subido', salida)
+
+    def test_las_hojas_se_suben_una_vez_y_se_restauran(self):
+        jpg = lambda datos: ('image/jpeg', b'\xff\xd8\xff' + datos)
+        paginas = lambda *ids: [{'id': i, 'tipo': 'image/jpeg'} for i in ids]
+        ident = couchdb_service.create_document({'tipo': 'hoja', 'paginas': paginas('a', 'b')}, adjuntos={'a': jpg(b'1'), 'b': jpg(b'2')})[0]['id']
+        self.assertIn('Hojas nuevas subidas: 2', self.correr())
+        self.correr()
+        # si cambian una pagina, se sube la nueva
+        couchdb_service.update_document(ident, {'paginas': paginas('b', 'c')}, None, 'hoja', adjuntos={'c': jpg(b'3')}, quitar=['a'])
+        self.correr()
+        self.assertEqual([d.hojas_subidas for d in self.drives], [2, 0, 1])
+        # el respaldo no lleva las fotos y se puede cargar en una base vacia
+        docs = json.loads(gzip.decompress(self.drives[2].subidos[0][1]))['docs']
+        guardada = next(d for d in docs if d['tipo'] == 'hoja')
+        self.assertNotIn('_attachments', guardada)
+        self.couch.base('hoja').clear()
+        self.couch.archivos.clear()
+        self.couch.poner('hoja', guardada)
+        call_command('restaurar_hojas', stdout=StringIO())
+        self.assertEqual([couchdb_service.leer_adjunto(ident, 'hoja', p) for p in 'bc'], [(jpg(b'2')[1], 200), (jpg(b'3')[1], 200)])
 
     def test_borra_los_que_sobran(self):
         viejos = [datetime.now(ZONA) - timedelta(days=d) for d in range(1, 20)]

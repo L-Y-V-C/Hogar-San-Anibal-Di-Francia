@@ -4,7 +4,7 @@ import { useEstado } from '../estado.js';
 import { usuario } from '../data/datos.js';
 import { largos } from '../validacion.js';
 import { IconoBuscar, IconoCampana, IconoFijar, IconoMas, IconoMicrofono } from '../assets/iconos.jsx';
-import { irA, buscar, fijarMenu, agregar, empezarDictado, abrirModal, cerrarModal } from '../acciones.js';
+import { irA, buscar, fijarMenu, agregar, empezarDictado, abrirModal, cerrarModal, veClinico } from '../acciones.js';
 import { calcularAlertas } from '../logica/alertas.js';
 import logo from '../assets/logo.png';
 import { Ventana } from './Ventana.jsx';
@@ -149,7 +149,7 @@ export function Layout() {
   // con una ficha abierta no hay lista que buscar
   const enFicha = esClinica && estado.clinica.residenteId;
   // en la pestaña de los niños no se registran productos
-  const inicioClinico = seccion === 'Inicio' && usuario.rol === 'Administrador' && estado.inicioVista === 'clinico';
+  const inicioClinico = seccion === 'Inicio' && veClinico() && estado.inicioVista === 'clinico';
   const masAbierto = estado.modal?.tipo === 'mas';
   // numero de la campanita: alertas urgentes
   const urgentes = calcularAlertas(estado).filter(a => a.prioridad === 'Alta').length;

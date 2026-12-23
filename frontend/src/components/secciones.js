@@ -1,12 +1,13 @@
 // las secciones de la app: las usan el menu de la computadora, la barra de abajo y "Más"
 import { usuario } from '../data/datos.js';
+import { veClinico } from '../acciones.js';
 import {
   IconoInicio, IconoAlimentos, IconoSalud, IconoHigiene, IconoLimpieza, IconoRoperia, IconoMerch,
   IconoHistorial, IconoDonadores, IconoProveedores, IconoCompradores, IconoUsuarios, IconoCampana, IconoPerfil, IconoClinica, IconoAgenda,
 } from '../assets/iconos.jsx';
 
 // grupo: titulo que se muestra encima
-// soloAdmin: solo aparece si entro un administrador
+// soloAdmin: solo aparece si entro un administrador; clinico: solo a quien puede ver el historial
 const secciones = [
   { nombre: 'Inicio', Icono: IconoInicio, grupo: 'GENERAL' },
   { nombre: 'Alertas', Icono: IconoCampana, grupo: 'GENERAL' },
@@ -16,9 +17,9 @@ const secciones = [
   { nombre: 'Limpieza', Icono: IconoLimpieza, grupo: 'INVENTARIO' },
   { nombre: 'Ropería', Icono: IconoRoperia, grupo: 'INVENTARIO' },
   { nombre: 'Merchandising', Icono: IconoMerch, grupo: 'INVENTARIO' },
-  { nombre: 'Historial clínico', Icono: IconoClinica, grupo: 'CLÍNICO', soloAdmin: true },
-  { nombre: 'Agenda médica', Icono: IconoAgenda, grupo: 'CLÍNICO', soloAdmin: true },
-  { nombre: 'Cambios clínicos', Icono: IconoHistorial, grupo: 'CLÍNICO', soloAdmin: true },
+  { nombre: 'Historial clínico', Icono: IconoClinica, grupo: 'CLÍNICO', clinico: true },
+  { nombre: 'Agenda médica', Icono: IconoAgenda, grupo: 'CLÍNICO', clinico: true },
+  { nombre: 'Cambios clínicos', Icono: IconoHistorial, grupo: 'CLÍNICO', clinico: true },
   { nombre: 'Historial', Icono: IconoHistorial, grupo: 'REGISTROS' },
   { nombre: 'Donadores', Icono: IconoDonadores, grupo: 'REGISTROS' },
   { nombre: 'Proveedores', Icono: IconoProveedores, grupo: 'REGISTROS' },
@@ -34,7 +35,7 @@ export const enBarra = ['Inicio', 'Historial', 'Alertas'];
 export function seccionesVisibles() {
   const admin = usuario.rol === 'Administrador';
   return secciones
-    .filter(s => admin || !s.soloAdmin)
+    .filter(s => (admin || !s.soloAdmin) && (veClinico() || !s.clinico))
     .map(s => (admin && s.grupo === 'PERFIL' ? { ...s, grupo: 'PERFIL / ADMINISTRACIÓN' } : s));
 }
 

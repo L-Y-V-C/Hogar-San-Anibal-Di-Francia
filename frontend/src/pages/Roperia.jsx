@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useEstado } from '../estado.js';
 import { cambiar, abrirResidente, abrirModal, esAdmin, verProducto } from '../acciones.js';
-import { necesidades, pedidoRoperia, casasSugeridas, nombreFila, notaFalta, resumenPedido, faltanPorResidente, textoMinimos, nombreCorto, nombreCompleto } from '../logica/roperia.js';
+import { necesidades, pedidoRoperia, casasSugeridas, nombreFila, notaFalta, resumenPedido, faltanPorResidente, textoMinimos, nombreCorto, nombreCompleto, tieneTallas } from '../logica/roperia.js';
 import { Encabezado, TituloSeccion } from '../components/Comunes.jsx';
 import { Inventario } from './Inventario.jsx';
 
@@ -82,7 +82,9 @@ function QueFalta({ estado }) {
   const [tocado, setTocado] = useState(null);
   const elegido = cuadros.some(([p]) => p === tocado) ? tocado : (cuadros.find(([p]) => faltanDe(p)) ?? cuadros[0])[0];
 
-  if (estado.residentes.length === 0) {
+  // los agregados desde el historial clinico pueden no tener tallas todavia
+  const conTallas = estado.residentes.filter(tieneTallas).length;
+  if (!conTallas) {
     return (
       <div className="panel roperia-vacio">
         <TituloSeccion codigo="?" color="rosa" titulo="¿Qué es esto?" detalle="" />
@@ -114,7 +116,7 @@ function QueFalta({ estado }) {
         </div>
       ) : (
         <div className="panel roperia-pedido completo">
-          <TituloSeccion codigo="!" color="verde" titulo="No falta nada" detalle={`${estado.residentes.length} residentes`} />
+          <TituloSeccion codigo="!" color="verde" titulo="No falta nada" detalle={`${conTallas} residentes`} />
           <p>Todos tienen su mínimo, o hay ropa guardada para completarlo.</p>
         </div>
       )}
@@ -219,9 +221,9 @@ function Tallas({ estado }) {
           <span className="tallas-prendas">
             <Talla prenda="Polo" talla={r.polo} tipo={r.poloTipo} falta={faltan.get(r.id)?.has('polo')} />
             <Talla prenda="Pantalón" talla={r.pantalon} tipo={r.pantalonTipo} falta={faltan.get(r.id)?.has('pantalon')} />
-            <Talla prenda="Calzado" talla={r.calzado} tipo={r.calzadoTipo} falta={faltan.get(r.id)?.has('calzado')} vacia="No requiere" />
+            <Talla prenda="Calzado" talla={r.calzado} tipo={r.calzadoTipo} falta={faltan.get(r.id)?.has('calzado')} vacia={tieneTallas(r) ? 'No requiere' : undefined} />
           </span>
-          <span className="tallas-nota">{r.nota}</span>
+          <span className="tallas-nota">{r.nota || (!tieneTallas(r) && 'Faltan sus tallas')}</span>
         </button>
       ))}
       {lista.length === 0 && <div className="vacio">{estado.residentes.length ? (soloFalta ? 'A nadie de aquí le falta nada' : 'Nadie con ese nombre') : 'Todavía no hay tallas: agrega la primera con "+ Agregar"'}</div>}

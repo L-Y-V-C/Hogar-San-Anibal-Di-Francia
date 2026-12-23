@@ -9,6 +9,8 @@ y queda en la carpeta DRIVE_CARPETA. Cuantos se guardan: ver api/respaldo.py.
 
 Para restaurar: bajar el archivo de Drive, descomprimirlo (7-Zip o "gzip -d") y
     python manage.py setup_couch --datos respaldo-AAAA-MM-DD_HHMM.json   (en una CouchDB vacia)
+Las fotos de las hojas van en otra carpeta (la misma con " - hojas") y se suben una sola vez. Despues de restaurar:
+    python manage.py restaurar_hojas
 Si falla, termina con error: Railway lo marca como fallido en el historial del cron.
 """
 from datetime import datetime
@@ -45,6 +47,10 @@ class Command(BaseCommand):
         carpeta = drive.carpeta(settings.DRIVE_CARPETA)
         drive.subir(nombre, contenido, carpeta)
         self.stdout.write(f'Subido {nombre}: {len(datos["docs"])} documentos, {len(contenido) / 1024:.1f} KB')
+
+        hojas = respaldo.guardar_hojas(drive, settings.DRIVE_CARPETA, datos['docs'])
+        if hojas:
+            self.stdout.write(f'Hojas nuevas subidas: {hojas}')
 
         if sin_borrar:
             return
